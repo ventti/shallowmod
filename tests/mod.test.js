@@ -9,3 +9,13 @@ test('ends at F00 and applies tempo/speed changes', () => { const b=mod(); effec
 test('finite pattern loops complete before a repeated state', () => { const b=mod(); effect(b,0,0,14,0x60); effect(b,1,0,14,0x62); effect(b,2,0,15,0); const t=songTimeline(b); assert.equal(t.reason,'F00'); assert.equal(t.rows,6); assert.ok(Math.abs(t.duration-(.12+6*.12))<1e-10); });
 test('natural song wrap stops at repeated order and row', () => { const t=songTimeline(mod()); assert.equal(t.reason,'repeat'); assert.equal(t.rows,64); });
 test('pattern delay extends row without re-triggering it', () => { const b=mod(); effect(b,0,0,14,0xe2); effect(b,1,0,15,0); assert.ok(Math.abs(songTimeline(b).duration-(.12+.36))<1e-10); });
+
+test('local M3U playlists round-trip encoded Modland paths', async () => {
+  const {parsePlaylist,formatPlaylist}=await import('../js/playlist-format.js');
+  const item={path:'Protracker/A #&/x%?.mod',title:'x%?'};
+  const text=formatPlaylist([item]);
+  assert.match(text,/A%20%23%26\/x%25%3F\.mod/);
+  assert.deepEqual(parsePlaylist(text,path=>path===item.path),{paths:[item.path],skipped:0});
+  const mixed=`#EXTM3U\n${item.path}\n${item.path}\nhttps://example.com/pub/modules/Protracker/A/a.mod\nProtracker/../bad.mod\n`;
+  assert.deepEqual(parsePlaylist(mixed,path=>path===item.path),{paths:[item.path],skipped:2});
+});

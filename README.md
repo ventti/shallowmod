@@ -1,6 +1,6 @@
 # ShallowMOD
 
-A static, local-first Amiga module player, adapted from ShallowSID's Ionic interface. Search or browse Modland's Protracker composer folders, play a module, keep a queue, favorite tracks, create playlists, and share individual track links. Playlists and favorites stay in this browser; there are no accounts or cloud services.
+A static, local-first Amiga module player, adapted from ShallowSID's Ionic interface. Search or browse Modland's Protracker composer folders, play a module, keep a queue, favorite tracks, create playlists, and share individual track links. Home follows ShallowSID with composer chips, listening-history shelves, and automatically assembled composer mixes. Playlists and favorites stay in this browser; there are no accounts or cloud services.
 
 ## Run locally
 
@@ -23,11 +23,11 @@ The builder reads `allmods.txt`, retains `.mod` paths below `Protracker/` and th
 
 ## Using the player
 
-Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, link, and folder actions. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
+Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, link, and folder actions. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID's accent-color control. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
 
 Keyboard: **Space** play/pause, **Shift+Left/Right** previous/next, **F** favorite; when the waveform is focused, **Left/Right** seek five seconds and **Home/End** seek to the ends. Track links open ready to play; browsers require a user gesture before starting audio.
 
-Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, and playback mode use local storage; clearing site data removes them. This version does not include cloud sync, live playlist links, curation, local file import, or SID-specific controls.
+Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, and playback mode use local storage; clearing site data removes them. This version does not include cloud sync, live playlist links, curation, local module-file playback, or SID-specific controls.
 
 ## Replay and limits
 
@@ -44,7 +44,7 @@ npm run test:browser       # Chrome/Chromium, Modland access and curl required
 # Set CHROME_PATH=/path/to/chrome if it is not in a standard location.
 ```
 
-The browser suite exercises the real `Protracker/4-Mat/06-11-90 crosswind.mod` archive download, mobile and desktop viewports, favorites and playlist persistence, keyboard controls, seek outside cache, PCM replay, track-switch races, malformed downloads, repeat, and download failures. The automated phone check emulates a viewport in desktop Chrome; it is not a test on physical iOS or Android hardware. The full catalogue has not been individually auditioned.
+The browser suite exercises the real `Protracker/4-Mat/06-11-90 crosswind.mod` archive download, mobile and desktop viewports, track-link pages, favorites and playlist persistence, playlist import/export and reordering, keyboard and swipe controls, seek outside cache, PCM replay, track-switch races, malformed downloads, repeat, and download failures. The automated phone check emulates a viewport in desktop Chrome; it is not a test on physical iOS or Android hardware. The full catalogue has not been individually auditioned.
 
 Reference comparison performed on 2026-12-16 using UADE 3.05 and the **shipped WASM**, 48 kHz stereo, 15 seconds of the same Modland track, both renderers unfiltered for a like-for-like comparison:
 

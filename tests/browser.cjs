@@ -1,7 +1,7 @@
 // Optional end-to-end checks against the static server and the real Modland URL.
 const {chromium} = require('playwright-core');
 const {execFileSync} = require('node:child_process');
-const {existsSync, createReadStream} = require('node:fs');
+const {existsSync, createReadStream, readFileSync} = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -26,30 +26,59 @@ async function main() {
   try {
     const phone = await browser.newPage({viewport:{width:390,height:844}});
     phone.on('pageerror',e=>console.error('Phone page error:',e));
-    await phone.goto(url+song);
-    await phone.waitForFunction(()=>shallowmod.player.state==='paused',{timeout:30000});
+    await phone.goto(url);
+    await phone.waitForSelector('.home .chips ion-chip');
+    assert(await phone.locator('#title-toolbar').isHidden());
+    assert.equal(await phone.locator('.home .chips ion-chip').count(),10);
+    assert.equal(await phone.locator('.home .shelf-card').count(),7);
+    assert(!((await phone.locator('#view').innerText()).includes('Press play on the past')));
+    await phone.locator('[data-composer-chip]').first().click(); await phone.waitForSelector('.composer-head'); assert(await phone.locator('[data-composer-folder]').isVisible()); await phone.click('#back');
+    await phone.locator('.shelf-card').first().click(); await phone.waitForSelector('[data-save-list]'); assert(await phone.locator('[data-play-all]').isEnabled()); await phone.click('#back');
+    await phone.click('ion-tab-button[tab="playlists"]'); assert.match(await phone.locator('#view').innerText(),/No playlists yet/);
+    await phone.click('ion-tab-button[tab="browse"]'); assert.equal(await phone.locator('[data-folder-index="0"] ion-label').count(),1);
+    await phone.click('ion-tab-button[tab="settings"]'); await phone.locator('[data-settings="Appearance"]').click(); await phone.waitForSelector('#accent-hue'); await phone.locator('#accent-hue').evaluate(el=>el.dispatchEvent(new CustomEvent('ionChange',{detail:{value:200}})));
+    assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.appearance')).accentHue),200);
+    await phone.click('ion-tab-button[tab="home"]'); await phone.locator('ion-searchbar input').fill('crosswind'); await phone.waitForSelector('[data-track]'); assert.match(await phone.locator('[data-track]').first().innerText(),/crosswind/i);
+    await phone.goto(url+'?track-test'+song);
+    await phone.waitForSelector('[data-track-play]'); assert.equal(await phone.evaluate(()=>shallowmod.player.current),null);
+    await phone.click('[data-track-play]'); await phone.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000});
     await phone.click('#mini'); await phone.waitForSelector('#np-fav:visible');
     await phone.click('#np-fav');
     assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.favorites')).length),1);
     await phone.click('#np-add'); await phone.getByText('New playlist…',{exact:true}).click();
     await phone.locator('ion-alert input').fill('Test list'); await phone.getByText('Save',{exact:true}).click();
     await phone.waitForFunction(()=>JSON.parse(localStorage.getItem('shallowmod.playlists')||'[]')[0]?.items.length===1);
-    await phone.click('#np-close'); await phone.waitForSelector('#np-fav', {state:'hidden'});
-    await phone.reload(); await phone.waitForFunction(()=>shallowmod.player.state==='paused',{timeout:30000});
+    await phone.locator('#np-modal').evaluate(modal=>modal.dismiss()); await phone.waitForSelector('#np-fav', {state:'hidden'});
+    await phone.reload(); await phone.waitForSelector('[data-track-play]'); assert.equal(await phone.evaluate(()=>shallowmod.player.current),null);
+    await phone.click('[data-track-play]'); await phone.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000}); await phone.evaluate(()=>{shallowmod.player.toggle();document.activeElement.blur();});
     assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.favorites')).length),1);
     assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.playlists'))[0].items[0]),'Protracker/4-Mat/06-11-90 crosswind.mod');
     await phone.keyboard.press('Space'); await phone.waitForFunction(()=>shallowmod.player.position>0.4);
+    const mini=await phone.locator('#mini').boundingBox();
+    async function swipeDown(){await phone.mouse.move(mini.x+mini.width/3,mini.y+10);await phone.mouse.down();await phone.mouse.move(mini.x+mini.width/3,mini.y+80,{steps:5});await phone.mouse.up();}
+    await swipeDown(); assert.equal(await phone.evaluate(()=>shallowmod.player.state),'paused');
+    await swipeDown(); await phone.waitForFunction(()=>shallowmod.player.state==='playing');
     await phone.keyboard.press('Space'); assert.equal(await phone.evaluate(()=>shallowmod.player.state),'paused');
     await phone.keyboard.press('f'); assert.equal(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.favorites')).length),0);
     await phone.click('ion-tab-button[tab="browse"]'); await phone.locator('[data-folder-index="0"]').click(); await phone.click('#back'); assert.equal(await phone.locator('#title').innerText(),'Browse');
     await phone.click('ion-tab-button[tab="playlists"]'); await phone.locator('[data-playlist="0"]').click(); assert.equal(await phone.locator('#title').innerText(),'Test list'); await phone.click('#back'); assert.equal(await phone.locator('#title').innerText(),'Playlists');
-    console.log('Phone: modal, favorites, playlist persistence, keyboard and navigation passed.');
+    const firstPath='Protracker/4-Mat/06-11-90 crosswind.mod',secondPath='Protracker/4-Mat/1978.mod';
+    await phone.setInputFiles('#import-input',{name:'Import.m3u8',mimeType:'audio/x-mpegurl',buffer:Buffer.from(`#EXTM3U\n${firstPath}\n${secondPath}\n`)});
+    await phone.waitForSelector('ion-alert input'); await phone.getByText('Save',{exact:true}).click();
+    await phone.waitForFunction(()=>JSON.parse(localStorage.getItem('shallowmod.playlists')||'[]').length===2);
+    await phone.locator('[data-playlist="1"]').click(); await phone.waitForSelector('#playlist-reorder');
+    await phone.locator('#playlist-reorder').evaluate(el=>el.dispatchEvent(new CustomEvent('ionItemReorder',{detail:{from:0,to:1,complete(){}}})));
+    assert.deepEqual(await phone.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.playlists'))[1].items),[secondPath,firstPath]);
+    await phone.click('#playlist-more'); const downloaded=phone.waitForEvent('download'); await phone.getByText('Save as file',{exact:true}).click();
+    const exported=readFileSync(await (await downloaded).path(),'utf8');assert(exported.includes('Protracker/4-Mat/1978.mod'));assert(exported.includes('06-11-90%20crosswind.mod'));
+
+    console.log('Phone: Home, composer, mixes, search, appearance, modal, persistence, import/export, reordering and navigation passed.');
     await phone.close();
     const page=await browser.newPage({viewport:{width:1440,height:900}});
     page.on('pageerror',e=>console.error('Desktop page error:',e));
-    await page.goto(url+song); await page.waitForFunction(()=>shallowmod.player.state==='paused',{timeout:30000});
+    await page.goto(url+song); await page.waitForSelector('[data-track-play]'); assert.equal(await page.evaluate(()=>shallowmod.player.current),null);
     assert(await page.locator('#side-panel #np').isVisible());
-    await page.evaluate(()=>shallowmod.player.toggle()); await page.waitForFunction(()=>shallowmod.player.cache.has(0));
+    await page.click('[data-track-play]'); await page.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000}); await page.waitForFunction(()=>shallowmod.player.cache.has(0));
     const first=await page.evaluate(()=>Array.from(shallowmod.player.cache.get(0).left.slice(30000,30050)));
     assert(first.some(x=>x!==0));
     await page.evaluate(()=>{shallowmod.player.cache.clear();shallowmod.player.seek(34)});
@@ -74,6 +103,7 @@ async function main() {
     await page.evaluate(()=>shallowmod.player.setQueue([testItem('bad')],0)); await page.waitForFunction(()=>shallowmod.player.state==='error'); assert.match(await page.evaluate(()=>shallowmod.player.message),/malformed|Unsupported/);
     await page.evaluate(()=>shallowmod.player.setQueue([testItem('fail')],0)); await page.waitForFunction(()=>shallowmod.player.state==='error'); assert.match(await page.evaluate(()=>shallowmod.player.message),/503/); assert(await page.locator('#np-retry').isVisible()); await page.click('#np-retry'); await page.waitForFunction(()=>shallowmod.player.state==='playing');
     await page.evaluate(()=>{shallowmod.player.repeat='off';shallowmod.player.setQueue([testItem('short'),testItem('fast')],0)}); await page.waitForFunction(()=>shallowmod.player.current?.title==='fast'&&shallowmod.player.state==='playing',{timeout:20000});
+    assert((await page.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.plays')||'{}')['Protracker/Test/short.mod']))>=1);
     await page.evaluate(()=>{let p=shallowmod.player; window.endCount=0;const ended=p.ended.bind(p);p.ended=()=>{window.endCount++;ended()};p.repeat='one';p.setQueue([testItem('short')],0)}); await page.waitForFunction(()=>window.endCount>=2&&shallowmod.player.state==='playing',{timeout:20000});
     console.log('Desktop: direct download, PCM, cache-miss seek, repeat, download race, errors and retry passed.');
   } finally { await browser.close(); }

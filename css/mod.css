@@ -1,28 +1,7 @@
-/* ShallowMOD additions to ShallowSID's responsive Ionic shell. */
-.module-art { background: linear-gradient(145deg,#594c8e,#302848 58%,#9b6a75); color:#f5c698; }
-.np-art.module-art { display:grid; place-items:center; }
-.np-art ion-icon { font-size: 100px; opacity:.9; }
-.mod-intro { padding: 20px 20px 8px; }
-.mod-intro h1 { font-size: 30px; letter-spacing:-.035em; font-weight:750; margin: 0 0 6px; }
-.mod-intro p { color:var(--app-muted); margin:0; line-height:1.45; }
-.mod-hero { margin: 14px 16px 18px; padding: 24px; border-radius: 16px; background:linear-gradient(125deg,#4b3b75,#302640 70%,#5d3b52); }
-.mod-hero .eyebrow { color:#d4c8ff; font-size:12px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; }
-.mod-hero h2 { margin:8px 0; font-weight:700; font-size:24px; }
-.mod-hero p { margin:0 0 12px; color:#dfd9e9; line-height:1.4; }
-.mod-hero ion-button { margin-left:-8px; }
-.section-heading { font-size:21px; font-weight:700; margin:24px 20px 8px; }
-.list-caption { color:var(--app-muted); margin: 14px 20px 4px; font-size:13px; }
-.folder-icon { font-size:23px; color:var(--app-accent); }
-.tune-row ion-label { min-width:0; }
-.tune-row ion-label h2,.tune-row ion-label p { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.list-more { display:block; margin:12px auto 24px; width:max-content; }
-#np-state { color:var(--ion-color-warning); text-align:center; }
-#np-state.error { color:var(--ion-color-danger); }
-#np-queue ion-label h2 { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-#np-wave { cursor:pointer; }
-#np-author { cursor:pointer; }
-#mini { cursor:pointer; }
-@media (min-width:992px) { .mod-intro,.mod-hero,.section-heading,.list-caption { max-width: 760px; } }
-
-#np-close { display: block; width: max-content; margin: -14px auto -4px; }
-.side-panel #np-close { display:none; }
+/* Only module-specific additions; the layout and artwork are ShallowSID's. */
+.tune-row ion-label { min-width: 0; }
+.tune-row ion-label h2, .tune-row ion-label p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#np-state { text-align: center; }
+#np-state.error { color: var(--ion-color-danger); }
+#np-queue ion-label h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#np-wave, #np-author, #mini { cursor: pointer; }
