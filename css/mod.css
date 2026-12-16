@@ -5,3 +5,6 @@
 #np-state.error { color: var(--ion-color-danger); }
 #np-queue ion-label h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #np-wave, #np-author, #mini { cursor: pointer; }
+/* Keep the unavailable cloud entry visible so local backups remain reachable. */
+.settings-menu ion-item.unconfigured { --color: var(--ion-color-medium); }
+.settings-menu ion-item.unconfigured ion-icon { color: var(--ion-color-medium); }

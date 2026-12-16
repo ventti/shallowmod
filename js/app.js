@@ -5,12 +5,21 @@ import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
 import { paintAvatars } from './avatars.js';
 import { swipeable, preventDoubleTapZoom } from './gestures.js';
 import { AppearanceSettings, DEFAULT_HUE, accentRgb } from './appearance.js';
+import { HELP, ABOUT } from './help.js';
+import { SyncStore } from './sync-store.js';
+import { SyncService } from './sync.js';
+import { SyncSheet } from './sync-sheet.js';
+import { SearchHistory } from './search-history.js';
+import { toBundle, parseBundle, mergeImport, fileName as dataFileName } from './user-data.js';
+import { confirmDialog } from './ui.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem('shallowmod.'+key)) ?? fallback; } catch { return fallback; } };
-const save = (key, val) => { try { localStorage.setItem('shallowmod.'+key, JSON.stringify(val)); } catch { notify('Could not save local data in this browser.'); } };
+let syncStore;
+const rawSave = (key, val) => { try { localStorage.setItem('shallowmod.'+key, JSON.stringify(val)); } catch { notify('Could not save local data in this browser.'); } };
+const save = (key, val) => { rawSave(key,val); syncStore?.localChange(key); };
 const shuffle = items => { const out=[...items]; for(let i=out.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[out[i],out[j]]=[out[j],out[i]];} return out; };
 let favorites = read('favorites', []), playlists = read('playlists', []), recent = read('recent', []), recentPlaylists = read('recentPlaylists', []), plays = read('plays', {});
 let heard=0, counted=false, lastAudioTime=null, listeningPath=null, listeningDuration=0;
@@ -22,6 +31,22 @@ window.shallowmod = {player};
 const appearance = new AppearanceSettings();
 function applyAppearance(hue=appearance.hue) { document.body.style.setProperty('--ion-color-primary-rgb',accentRgb(hue).join(', ')); const val=$('accent-value'); if(val)val.textContent=`${hue}°`; const reset=$('accent-reset'); if(reset)reset.disabled=hue===DEFAULT_HUE; }
 appearance.addEventListener('change',()=>applyAppearance()); applyAppearance();
+const stateForSync=()=>({favorites,playlists,recent,recentPlaylists,plays});
+syncStore=new SyncStore(stateForSync, patch=>{
+  if('favorites' in patch) favorites=patch.favorites;
+  if('playlists' in patch) playlists=patch.playlists;
+  if('recent' in patch) recent=patch.recent;
+  if('recentPlaylists' in patch) recentPlaylists=patch.recentPlaylists;
+  if('plays' in patch) plays=patch.plays;
+  for(const [key,value] of Object.entries(patch)) rawSave(key,value);
+},read('syncMeta',{}),meta=>rawSave('syncMeta',meta));
+const sound=new EventTarget(); sound.presets=[]; sound.syncPrefs={}; sound.applySynced=()=>{};
+const searchHistory=new SearchHistory();
+const sync=new SyncService({store:syncStore,sound,appearance,searches:searchHistory});
+const syncSheet=new SyncSheet(sync,{onOpen:()=>navigate('settings',{settingsPage:'Playlist cloud sync'}),onImportData:()=>$('user-data-input').click(),onExportData:exportUserData,onPasskeyBlocked:()=>notify('This browser cannot use passkeys. Use a sync key instead.')});
+sync.addEventListener('applied',()=>{render();refreshPlayer();});
+sync.addEventListener('status',()=>{const icon=$('view').querySelector('[data-settings="Playlist cloud sync"] ion-icon');if(icon)icon.name=!sync.enabled?'cloud-outline':sync.status==='error'?'cloud-offline-outline':'cloud-done-outline';});
+window.shallowmod.sync=sync;
 preventDoubleTapZoom(document);
 const desktop = matchMedia('(min-width: 992px)');
 function placePlayer() { if(desktop.matches)$('np-modal').dismiss?.(); (desktop.matches ? $('side-panel') : $('np-host')).appendChild($('np')); document.body.classList.toggle('has-side-panel',desktop.matches); drawWave(); }
@@ -64,6 +89,7 @@ function homeCards() {
 function playButtons(extra='') {return `<div class="playlist-head"><ion-button data-play-all ${list.length?'':'disabled'}><ion-icon slot="start" name="play"></ion-icon>Play</ion-button><ion-button fill="outline" data-shuffle-all ${list.length?'':'disabled'}><ion-icon slot="start" name="shuffle"></ion-icon>Shuffle</ion-button>${extra}</div>`;}
 function setMore() { $('infinite').disabled=!needsMore; }
 function render() {
+  const syncPage=view==='settings'&&settingsPage==='Playlist cloud sync'; $('view').hidden=syncPage; $('sync-sheet').hidden=!syncPage;
   $('title').textContent=title(); $('title-toolbar').hidden=['home','search'].includes(view);
   $('back').hidden=history.length===0&&view!=='track'; $('new-playlist').hidden=view!=='playlists'||!!playlistId;
   $('playlist-more').hidden=view!=='playlists'||!playlistId;
@@ -125,8 +151,21 @@ function render() {
     if(settingsPage==='Appearance') {
       $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Accent color</h3><ion-list inset><ion-item><ion-range id="accent-hue" class="appearance-hue" min="0" max="360" step="1" value="${appearance.hue}" aria-label="Accent hue"><div slot="label">Hue <span class="range-value" id="accent-value">${appearance.hue}°</span></div></ion-range></ion-item><ion-item button detail="false" id="accent-reset" lines="none" ${appearance.hue===DEFAULT_HUE?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
       $('accent-hue').addEventListener('ionInput',e=>applyAppearance(Number(e.detail.value)));$('accent-hue').addEventListener('ionChange',e=>appearance.setHue(Number(e.detail.value)));$('accent-reset').addEventListener('click',()=>{appearance.setHue(DEFAULT_HUE);$('accent-hue').value=appearance.hue;});
-    } else if(settingsPage==='About') $('view').innerHTML='<div class="settings-container sound-content"><article class="help-content"><h2>ShallowMOD</h2><p>Play classic four-channel ProTracker modules from Modland.</p><p>Playlists and favorites stay in this browser.</p><p>Adapted from ShallowSID.</p></article></div>';
-    else $('view').innerHTML='<div class="settings-container sound-content"><ion-list inset class="settings-menu"><ion-item button detail="true" data-settings="Appearance" lines="full"><ion-icon slot="start" name="color-palette-outline"></ion-icon><ion-label>Appearance</ion-label></ion-item><ion-item button detail="true" data-settings="About" lines="none"><ion-icon slot="start" name="information-circle-outline"></ion-icon><ion-label>About</ion-label></ion-item></ion-list></div>';
+    } else if(settingsPage==='Playlist cloud sync') { syncSheet.render();
+    } else if(settingsPage==='Help') {
+      $('view').innerHTML=`<div class="settings-container sound-content"><ion-list inset class="settings-menu">${HELP.map((h,i)=>`<ion-item button detail="true" data-settings="Help/${h.id}" lines="${i===HELP.length-1?'none':'full'}"><ion-icon slot="start" name="${h.icon}"></ion-icon><ion-label>${h.title}</ion-label></ion-item>`).join('')}</ion-list></div>`;
+    } else if(settingsPage.startsWith('Help/')) {
+      const section=HELP.find(h=>h.id===settingsPage.slice(5)); $('view').innerHTML=`<div class="settings-container sound-content"><article class="help-content">${section?.html||''}</article></div>`; $('title').textContent=section?.title||'Help';
+    } else if(settingsPage==='About') $('view').innerHTML=`<div class="settings-container sound-content"><article class="help-content">${ABOUT.html}</article></div>`;
+    else if(settingsPage==='Privacy') {
+      $('view').innerHTML='<div class="settings-container sound-content"><article class="help-content"><div class="empty"><ion-spinner></ion-spinner></div></article></div>';
+      const article=$('view').querySelector('article'); fetch('privacy.html').then(r=>{if(!r.ok)throw Error();return r.text();}).then(html=>{const main=new DOMParser().parseFromString(html,'text/html').querySelector('main');main.querySelector('h1')?.remove();main.querySelector('a[href="./"]')?.parentElement.remove();if(article.isConnected)article.innerHTML=main.innerHTML;}).catch(()=>{if(article.isConnected)article.textContent='Could not load Privacy. Please try again.';});
+    } else $('view').innerHTML=`<div class="settings-container sound-content"><ion-list inset class="settings-menu">
+      <ion-item button detail="true" data-settings="Playlist cloud sync" lines="full" ${sync.configured?'':'class="unconfigured"'}><ion-icon slot="start" name="${!sync.enabled?'cloud-outline':sync.status==='error'?'cloud-offline-outline':'cloud-done-outline'}"></ion-icon><ion-label>Playlist cloud sync${sync.configured?'':'<p>Not configured</p>'}</ion-label></ion-item>
+      <ion-item button detail="true" data-settings="Appearance" lines="none"><ion-icon slot="start" name="color-palette-outline"></ion-icon><ion-label>Appearance</ion-label></ion-item></ion-list>
+      <ion-list inset class="settings-menu"><ion-item button detail="true" data-settings="Help" lines="full"><ion-icon slot="start" name="help-circle-outline"></ion-icon><ion-label>Help</ion-label></ion-item>
+      <ion-item button detail="true" data-settings="Privacy" lines="full"><ion-icon slot="start" name="shield-checkmark-outline"></ion-icon><ion-label>Privacy</ion-label></ion-item>
+      <ion-item button detail="true" data-settings="About" lines="none"><ion-icon slot="start" name="information-circle-outline"></ion-icon><ion-label>About</ion-label></ion-item></ion-list></div>`;
   }
   setMore();
 }
@@ -155,6 +194,7 @@ function playlistMenu() {
 function markPlaylistPlayed() {if(view==='playlists'&&playlistId&&playlistId!=='favorites'){recentPlaylists=[playlistId,...recentPlaylists.filter(x=>x!==playlistId)].slice(0,10);save('recentPlaylists',recentPlaylists);}}
 function playList(shuffled=false) {if(!list.length)return;markPlaylistPlayed();player.setQueue(shuffled?shuffle(list):list,0);}
 $('view').addEventListener('click',e=>{
+  const link=e.target.closest('a[href="#/settings/sync"]'); if(link){e.preventDefault();navigate('settings',{settingsPage:'Playlist cloud sync'});return;}
   const el=e.target.closest('[data-menu],[data-track],[data-track-play],[data-track-folder],[data-track-share],[data-track-author],[data-folder-index],[data-favorites],[data-playlist],[data-create],[data-play-all],[data-shuffle-all],[data-save-list],[data-shelf],[data-composer-chip],[data-composer-folder],[data-sort],[data-search-menu],[data-settings]');if(!el)return;
   if(el.hasAttribute('data-menu')){e.stopPropagation();itemMenu(list[+el.dataset.menu]);}
   else if(el.hasAttribute('data-track')){markPlaylistPlayed();player.setQueue(list,+el.dataset.track);}
@@ -176,12 +216,26 @@ $('view').addEventListener('click',e=>{
   else if(el.hasAttribute('data-search-menu'))showAction('Search results',[{text:'Save as Playlist',handler:()=>{const paths=list.map(t=>t.path);createPlaylist(p=>{p.items=paths;save('playlists',playlists);notify(`Saved to ${p.name}`);});}}]);
   else if(el.hasAttribute('data-settings'))navigate('settings',{settingsPage:el.dataset.settings});
 });
+async function exportUserData() {
+  const blob=new Blob([JSON.stringify(toBundle(sync.snapshot(),searchHistory.items))],{type:'application/json'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');a.href=url;a.download=dataFileName();a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('user-data-input').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try {
+    if(file.size>10*1024*1024)throw new Error('User data file is too large.');
+    const imported=parseBundle(await file.text());
+    if(!await confirmDialog('Import data?','Merges playlists, favorites and play history with the ones here. Appearance may change to match the file.','Import',{destructive:false}))return;
+    const local=sync.snapshot(); imported.data.searches=imported.searches; sync.applyData(mergeImport(local,imported.data),local); notify('User data imported');
+  } catch(err){notify(err.message||'Could not import user data.');}
+});
 $('import-playlist').addEventListener('click',()=>$('import-input').click());
 $('import-input').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>5*1024*1024)throw new Error('Playlist is too large.');const result=parsePlaylist(await file.text(),path=>byPath.has(path));if(!result.paths.length){notify('No matching Modland modules found.');return;}showInput('Import playlist','Name',name=>{playlists.push({id:crypto.randomUUID(),name,items:result.paths});save('playlists',playlists);render();notify(`Imported ${tuneCount(result.paths.length)}${result.skipped?` · ${result.skipped} skipped`:''}`);},file.name.replace(/\.m3u8?$/i,''));}catch(err){notify(err.message||'Could not import playlist.');}});
 $('browse-play-all').addEventListener('click',()=>{if(view==='browse'&&list.length)player.setQueue(list,0);});
 $('back').addEventListener('click',back);$('new-playlist').addEventListener('click',()=>createPlaylist());$('playlist-more').addEventListener('click',playlistMenu);
 $('infinite').addEventListener('ionInfinite',e=>{limit+=100;render();e.target.complete();});
 $('tab-bar').addEventListener('click',e=>{const tab=e.target.closest('ion-tab-button')?.getAttribute('tab');if(!['home','browse','playlists','settings'].includes(tab))return;history=[];folder='Protracker';playlistId=null;settingsPage='';query='';$('searchbar').value='';setView(tab,false);});
+$('searchbar').addEventListener('keydown',e=>{if(e.key==='Enter'&&query.trim())searchHistory.add(query);});
 $('searchbar').addEventListener('ionInput',e=>{query=e.detail.value||'';if(query.trim()){if(view!=='search')setView('search');else{limit=100;render();}}else if(view==='search')setView('home',false);});
 function fmt(s) { s=Math.max(0,Math.floor(s||0)); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
 function icon(id,name) { $(id).querySelector('ion-icon').setAttribute('name',name); }
@@ -262,7 +316,11 @@ async function loadIndex() {
   } catch(e) { $('view').innerHTML=`<div class="empty"><p>Could not load the Modland index: ${esc(e.message)}</p><ion-button id="index-retry">Retry</ion-button></div>`; $('index-retry').onclick=loadIndex; }
 }
 function openLink() {
-  if(!loaded||!location.hash.startsWith('#/track/'))return;
+  if(!loaded)return;
+  if(location.hash.startsWith('#/sync/')){const key=location.hash.slice(7);window.history.replaceState(null,'',location.pathname+location.search);if(sync.configured)syncSheet.joinFromLink(key);else navigate('settings',{settingsPage:'Playlist cloud sync'});return;}
+  const routes={'#/settings/sync':'Playlist cloud sync','#/settings/appearance':'Appearance','#/settings/help':'Help','#/help/search':'Help/search','#/help/sync':'Help/sync','#/help/about':'About','#/help/privacy':'Privacy'};
+  if(routes[location.hash]){const page=routes[location.hash];history=[{...snapshot(),view:'settings',settingsPage:page.startsWith('Help/')?'Help':''}];settingsPage=page;setView('settings',false);return;}
+  if(!location.hash.startsWith('#/track/'))return;
   try { const path=location.hash.slice(8).split('/').map(decodeURIComponent).join('/');trackItem=byPath.get(path)||null;history=[];setView('track',false); }
   catch {trackItem=null;history=[];setView('track',false);}
 }

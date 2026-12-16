@@ -23,11 +23,19 @@ The builder reads `allmods.txt`, retains `.mod` paths below `Protracker/` and th
 
 ## Using the player
 
-Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, link, and folder actions. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID's accent-color control. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
+Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, link, and folder actions. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
 
 Keyboard: **Space** play/pause, **Shift+Left/Right** previous/next, **F** favorite; when the waveform is focused, **Left/Right** seek five seconds and **Home/End** seek to the ends. Track links open ready to play; browsers require a user gesture before starting audio.
 
-Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, and playback mode use local storage; clearing site data removes them. This version does not include cloud sync, live playlist links, curation, local module-file playback, or SID-specific controls.
+Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, and playback mode use local storage; clearing site data removes them. Cloud sync is not configured; live playlist links, curation, local module-file playback, and SID-specific controls are not included.
+
+## Settings, backups and cloud sync
+
+Settings follows ShallowSID's layout. **Playlist cloud sync** is greyed out because this repository does not contain a Firebase project configuration. The page remains accessible for **Import User Data** and **Export User Data**, which work locally without Firebase. The JSON file contains playlists, favorites, play history, recent searches and appearance. It is **not encrypted**; keep it private. Sync keys and passkey secrets are excluded. Import merges with existing data rather than replacing playlists or summing the same play counts twice; appearance may change. ShallowMOD backups are not ShallowSID backups. Local `.m3u8` playlist import/export remains separate.
+
+The port includes ShallowSID's encrypted sync, merge, key, QR, passkey and device-removal flows, adapted for MOD data. To make cloud sync available, a maintainer must create an **independent** Firebase/Firestore project, configure a web app and App Check (reCAPTCHA Enterprise) for the actual deployment domain, deploy the supplied sync-only `firestore.rules`, enforce App Check, and fill in `js/sync-config.js` with that project's web credentials and site key. Do not use ShallowSID's production configuration. Configure quotas, monitoring, billing and any desired Firestore TTL policy separately. Review the rules and update `privacy.html` with the actual operator, services, storage location, retention, and contacts before deployment. The local unconfigured build makes no Firebase requests. Possession of the sync key grants access to the encrypted data; losing it prevents recovery.
+
+The browser tests exercise three devices against an in-memory Firestore stand-in and, optionally, a local Firestore emulator with the supplied rules. They cover encrypted payloads, merging, key handover, removal, deletion, unproven writes and stale revisions. They do **not** verify a deployed Firebase project, App Check, real passkeys, camera scanning, provider configuration or retention. These need testing against the separately configured project and physical devices before enabling cloud sync for users.
 
 ## Replay and limits
 
@@ -41,6 +49,8 @@ The target is classic four-channel, 31-instrument ProTracker MODs with `M.K.`, `
 npm ci                     # browser tests only; the app itself has no build step
 npm test                   # parser, MOD validation, timeline, actual WASM
 npm run test:browser       # Chrome/Chromium, Modland access and curl required
+npm run test:sync-browser  # Settings, backups and simulated Firestore
+npm run test:firestore     # local Firestore emulator, Firebase CLI and Java required
 # Set CHROME_PATH=/path/to/chrome if it is not in a standard location.
 ```
 
@@ -59,6 +69,6 @@ Result: **0.993 overall waveform correlation**, −0.3 ms alignment, 0.999 envel
 
 ## Sources and licenses
 
-The independent repository starts with ShallowSID's tracked source at `5a108f5`; the interface styling and structure are adapted from it. ShallowSID is GPL-2.0; see [LICENSE](LICENSE). The original sibling checkout is not modified.
+The independent repository starts with ShallowSID's tracked source at `5a108f5`; the interface styling and structure are adapted from it. The additional sync and Help flows are adapted from its `c95f430` revision. ShallowSID is GPL-2.0; see [LICENSE](LICENSE). The original sibling checkout is not modified.
 
 The pinned replay engine's source, revision, MIT license, Musashi notice, and upstream documentation are in [vendor/protracker](vendor/protracker). Its original ProTracker playroutine is credited to Peter “Crayon” Hanning / Mushroom Studios, 1992; its distribution was released as public domain as described in the upstream README. The files are retained for attribution and inspection; see the upstream repository for its original build layout and rebuild instructions. Modland hosts the module files and remains their source.
