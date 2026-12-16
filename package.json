@@ -6,7 +6,8 @@
     "test": "node --test tests/*.test.js && python3 -m unittest discover -s tests -p '*_test.py'",
     "test:browser": "node tests/browser.cjs",
     "test:sync-browser": "node tests/sync-browser.cjs",
-    "test:firestore": "bash tests/firestore-emulator.sh"
+    "test:firestore": "bash tests/firestore-emulator.sh",
+    "test:info-browser": "node tests/info-browser.cjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

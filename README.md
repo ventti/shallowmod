@@ -23,7 +23,9 @@ The builder reads `allmods.txt`, retains `.mod` paths below `Protracker/` and th
 
 ## Using the player
 
-Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, link, and folder actions. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
+Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
+
+Song info shows the MOD's embedded title, used patterns, positions and named or non-empty sample slots, including sample lengths, volumes, fine-tuning and loop fields. Sample names can also contain credits or messages. The composer is derived from the Modland folder. The catalogue provides file paths and sizes, not release dates; the separately labeled Modland file modification date is **not** a release date. When the module is not already playing, the view requests just its 1,084-byte header using HTTP Range, stopping the response after the header if the server ignores Range. The parsed information stays in memory only. Unsupported or unavailable modules show an error and retry action.
 
 Keyboard: **Space** play/pause, **Shift+Left/Right** previous/next, **F** favorite; when the waveform is focused, **Left/Right** seek five seconds and **Home/End** seek to the ends. Track links open ready to play; browsers require a user gesture before starting audio.
 
@@ -49,6 +51,7 @@ The target is classic four-channel, 31-instrument ProTracker MODs with `M.K.`, `
 npm ci                     # browser tests only; the app itself has no build step
 npm test                   # parser, MOD validation, timeline, actual WASM
 npm run test:browser       # Chrome/Chromium, Modland access and curl required
+npm run test:info-browser  # Song-info interactions with a simulated archive
 npm run test:sync-browser  # Settings, backups and simulated Firestore
 npm run test:firestore     # local Firestore emulator, Firebase CLI and Java required
 # Set CHROME_PATH=/path/to/chrome if it is not in a standard location.

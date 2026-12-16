@@ -1,4 +1,5 @@
 import { archiveURL } from './mod.js';
+import { parseMODHeader } from './module-info.js';
 const CACHE_SECONDS = 32;
 export class Player extends EventTarget {
   constructor() {
@@ -27,7 +28,7 @@ export class Player extends EventTarget {
     this.abort?.abort(); this.worker?.terminate(); this.stopSources();
     for (const p of this.pending.values()) p.reject(new Error('Track changed'));
     this.pending.clear(); this.cache.clear(); this.peaks.clear();
-    this.current = item; this.position = 0; this.duration = 0; this.wantPlay = autoplay;
+    this.current = item; this.moduleInfo = null; this.position = 0; this.duration = 0; this.wantPlay = autoplay;
     this.emit('track', {item}); this.emit('peaks'); this.emit('queue');
     this.setState('loading', 'Downloading from Modland…');
     const ac = this.audio;
@@ -38,6 +39,10 @@ export class Player extends EventTarget {
       if (!response.ok) throw new Error(`Modland download failed (HTTP ${response.status}).`);
       const data = await response.arrayBuffer();
       if (gen !== this.generation) return;
+      try {
+        this.moduleInfo = {path:item.path, header:parseMODHeader(new Uint8Array(data)), size:data.byteLength, modified:response.headers.get('Last-Modified')};
+        this.emit('info',this.moduleInfo);
+      } catch { /* Playback reports unsupported files through the worker. */ }
       this.setState('loading', 'Preparing module…');
       const worker = this.worker = new Worker(new URL('./render-worker.js', import.meta.url), {type:'module'});
       worker.onmessage = ({data: message}) => {

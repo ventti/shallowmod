@@ -8,3 +8,9 @@
 /* Keep the unavailable cloud entry visible so local backups remain reachable. */
 .settings-menu ion-item.unconfigured { --color: var(--ion-color-medium); }
 .settings-menu ion-item.unconfigured ion-icon { color: var(--ion-color-medium); }
+/* Song details use the same inset lists and section labels as Settings. */
+.track-info { padding-bottom: 24px; }
+.track-info ion-label { overflow-wrap: anywhere; }
+.track-info ion-item p { white-space: normal; color: var(--app-muted); }
+.sample-number { min-width: 24px; color: var(--app-muted); font-variant-numeric: tabular-nums; }
+.info-loading { display: flex; align-items: center; gap: 10px; margin: 20px; color: var(--app-muted); font-size: 13px; }
