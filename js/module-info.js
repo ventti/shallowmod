@@ -21,11 +21,18 @@ export function parseMODHeader(bytes) {
   if (orders.some(n => n > 127)) throw new Error('This MOD has an invalid pattern number.');
   const samples = Array.from({length:31}, (_, i) => {
     const p = 20 + i * 30, fine = bytes[p + 24] & 15;
-    return {number:i+1, name:text(bytes,p,22), length:word(bytes,p+22)*2,
+    return {number:i, name:text(bytes,p,22), length:word(bytes,p+22)*2,
       finetune:fine < 8 ? fine : fine - 16, volume:bytes[p+25],
       loopStart:word(bytes,p+26)*2, loopLength:word(bytes,p+28)*2};
   });
   return {title:text(bytes,0,20).trim(), signature, positions, patterns:new Set(orders).size, samples};
+}
+
+// Preserve blank rows within a message or sample list, but omit unused trailing slots.
+export function visibleSamples(samples) {
+  let end = samples.length;
+  while (end && !samples[end-1].name.trim() && !samples[end-1].length) end--;
+  return samples.slice(0, end);
 }
 
 // Request only the header. A server may ignore Range, so stop reading after
