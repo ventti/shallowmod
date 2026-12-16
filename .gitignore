@@ -1,0 +1,21 @@
+_site/
+data/
+hvsc/
+_hvsc-source/
+_hvsc-hosting/
+.firebase/
+firebase-debug.log
+gha-creds-*.json
+__pycache__/
+.DS_Store
+firestore-debug.log
+docs/mockups/
+tools/bpm/.venv/
+tools/bpm/node_modules/
+tools/bpm/results.jsonl
+tools/bpm/review.txt
+tools/bpm/review.m3u8
+tools/sidfeatures/results.jsonl
+
+# Built from firestore.rules.in and js/tags-vocab.json by tools/build_rules.py
+/firestore.rules

@@ -1,0 +1,187 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      export_tags:
+        description: Export tune tags from Firestore (else use the live site's tags)
+        type: boolean
+        default: false
+  schedule:
+    # HVSC is released about twice a year (around June/July and December/January):
+    # rebuild the catalogue every Monday in those months to pick up a new release.
+    - cron: "17 3 * 6,7,12,1 1"
+    # GitHub disables scheduled workflows after 60 days without repo activity.
+    # The months in between only re-enable this workflow (see the keepalive job),
+    # which keeps the longest gap to about five weeks.
+    - cron: "17 3 1 2-5,8-11 *"
+    # Daily: picks up new tune tags (see the tag export step).
+    - cron: "41 4 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow (resets the 60-day inactivity timer)
+        run: |
+          gh workflow enable pages.yml --repo "$GITHUB_REPOSITORY"
+          gh workflow enable deploy-hvsc.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    # Keepalive-only runs skip the rebuild.
+    if: github.event.schedule != '17 3 1 2-5,8-11 *'
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags and history, for git describe
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Prepare production release
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git checkout -B main "$GITHUB_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash tools/prepare_release.sh "$RUNNER_TEMP/release-state"
+
+      - name: Save prepared release
+        if: steps.release.outputs.tag != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-state
+          path: ${{ runner.temp }}/release-state
+
+      # Not in git: built from firestore.rules.in and js/tags-vocab.json.
+      - name: Generate firestore.rules
+        run: python3 tools/build_rules.py
+
+      - name: Unit tests
+        # New releases already ran these through RELEASE_CHECK_COMMAND.
+        if: steps.release.outputs.tag == ''
+        run: node --test "tests/*.test.mjs"
+
+      - name: Resolve HVSC version
+        id: hvsc
+        run: python3 tools/hvsc_ci.py resolve-version
+
+      - name: Cache HVSC archive
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/shallowsid/*.7z
+          key: hvsc-${{ steps.hvsc.outputs.version }}
+
+      - name: Build song catalogue
+        run: python3 tools/build_index.py --out _site --keep-archive
+
+      # Each export reads every tag document. Only the nightly run and a manual
+      # run with export_tags export; other runs keep the live site's tags.
+      - name: Reuse live tune tags
+        id: live_tags
+        if: github.event.schedule != '41 4 * * *' && !inputs.export_tags
+        continue-on-error: true
+        run: curl -fsS --retry 3 --create-dirs -o _site/data/tags-index.json https://sid.extend.fi/data/tags-index.json
+
+      # Tune tags from Firestore into data/tags-index.json, read with a service
+      # account (Workload Identity Federation, no key stored). Skipped until the
+      # repo variables are set; the app then just shows no tags from the index.
+      - name: Authenticate to Google Cloud
+        id: gcp
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && steps.live_tags.outcome != 'success'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Export tune tags
+        if: steps.gcp.outcome == 'success'
+        run: python3 tools/export_tags.py --out _site
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+
+      - name: Assemble site
+        run: |
+          cp -r index.html favicon.ico privacy.html about.html manifest.webmanifest service-worker.js icons css js _site/
+          version="$(git describe --tags --always)"
+          sed -i "s|<code data-version>[^<]*</code>|<code data-version>${version}</code>|" _site/js/help.js
+          grep -q "<code data-version>${version}</code>" _site/js/help.js
+          touch _site/.nojekyll
+          du -sh _site
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # Firestore rules go live after the build and its tests passed, and the site
+  # only after the rules did (see deploy-firebase.yaml).
+  firebase:
+    needs: build
+    uses: ./.github/workflows/deploy-firebase.yaml
+    permissions:
+      contents: read
+      id-token: write
+
+  deploy:
+    needs: [build, firebase]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        if: needs.build.outputs.release_tag != ''
+        with:
+          fetch-depth: 0
+
+      - name: Restore prepared release
+        if: needs.build.outputs.release_tag != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: release-state
+          path: ${{ runner.temp }}/release-state
+
+      - name: Publish production release
+        if: needs.build.outputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch "$RUNNER_TEMP/release-state/release.bundle" refs/heads/main:refs/heads/ci-release "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          git checkout -B main ci-release
+          .release-scripts/release github "$RELEASE_TAG" "$RUNNER_TEMP/release-state/notes.md"
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
