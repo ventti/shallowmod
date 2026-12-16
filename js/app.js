@@ -86,27 +86,24 @@ function loadTrackInfo(item, retry=false) {
   });
 }
 const bytesText = n => `${n.toLocaleString()} bytes`;
-function infoRow(label,value) { return `<ion-item><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2>${esc(value)}</h2></ion-label></ion-item>`; }
+function infoRow(label,value,mono=false) { return `<ion-item><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2${mono?' class="info-file"':''}>${esc(value)}</h2></ion-label></ion-item>`; }
 function moduleInfoView(item) {
   const state=trackInfo?.path===item.path?trackInfo:null, data=state?.data, header=data?.header;
-  const date=data?.modified && Number.isFinite(Date.parse(data.modified)) ? new Date(data.modified).toISOString().slice(0,10) : '';
   const size=data?.size || item.size;
-  const rows=[infoRow('Composer (Modland folder)',item.author),infoRow('File',item.path),
-    ...(size?[infoRow('File size',bytesText(size))]:[]),infoRow('Release year','Not provided by the available metadata'),
-    ...(date?[infoRow('Modland file modified',`${date} (not a release date)`)]:[]),
+  const rows=[infoRow('Composer (Modland folder)',item.author),infoRow('File',item.path,true),
+    ...(size?[infoRow('File size',bytesText(size))]:[]),
     ...(header?[infoRow('Title in module',header.title||'Untitled'),infoRow('Format',`4-channel MOD (${header.signature})`),infoRow('Song length',`${header.positions} ${header.positions===1?'position':'positions'}`),infoRow('Patterns used',header.patterns)]:[])].join('');
   let content='';
   if(state?.status==='loading') content='<div class="info-loading" role="status" aria-live="polite"><ion-spinner name="crescent"></ion-spinner><span>Loading module information…</span></div>';
   else if(state?.status==='error') content=`<div class="info-loading" role="status" aria-live="polite"><span>${esc(state.error)}</span><ion-button fill="clear" size="small" data-info-retry>Retry</ion-button></div>`;
   else if(header){
-    const samples=header.samples.filter(sample=>sample.name||sample.length);
+    const samples=header.samples.filter(sample=>sample.name.trim()||sample.length);
     const sampleRows=samples.map(sample=>{
-      const loop=sample.loopLength>2?`Loop ${bytesText(sample.loopStart)} + ${bytesText(sample.loopLength)}`:'No loop';
-      const fine=sample.finetune>0?`+${sample.finetune}`:String(sample.finetune);
-      const detail=`${bytesText(sample.length)} · Volume ${sample.volume}/64 · Fine-tune ${fine}/8 · ${loop}`;
-      return `<ion-item><ion-note slot="start" class="sample-number">${String(sample.number).padStart(2,'0')}</ion-note><ion-label class="ion-text-wrap"><h2>${esc(sample.name||'Unnamed sample')}</h2><p>${esc(detail)}</p></ion-label></ion-item>`;
+      const loop=sample.length>0 && sample.loopLength>2;
+      const spoken=[`Sample ${sample.number}`,sample.name.trim(),...(sample.length?[`volume ${sample.volume}`,`size ${sample.length} bytes`,...(loop?['loop enabled']:[])]:[])].filter(Boolean).join(', ');
+      return `<ion-item class="sample-item"><div class="sample-grid${sample.length?'':' sample-text-only'}" role="group" aria-label="${esc(spoken)}"><span class="sample-number">${String(sample.number).padStart(2,'0')}</span><span class="sample-name">${esc(sample.name)}</span>${sample.length?`<span class="sample-volume">${sample.volume}</span><span class="sample-size">${sample.length.toLocaleString()}</span><span class="sample-loop">${loop?'<ion-icon name="repeat" aria-label="Loop enabled"></ion-icon>':''}</span>`:''}</div></ion-item>`;
     }).join('');
-    content=`<h3 class="sound-section">Samples</h3>${samples.length?`<ion-list inset>${sampleRows}</ion-list>`:'<p class="sound-note">No named or non-empty samples.</p>'}<p class="sound-note">Sample names can also contain credits or messages. Fine-tune is in eighths of a semitone; loop values are from the file header.</p>`;
+    content=`<h3 class="sound-section">Samples</h3>${samples.length?`<div class="sample-grid sample-head" aria-hidden="true"><span></span><span></span><span>Vol</span><span>Bytes</span><span></span></div><ion-list inset class="sample-list">${sampleRows}</ion-list>`:'<p class="sound-note">No named or non-empty samples.</p>'}`;
   }
   return `<div class="settings-container sound-content track-info"><h3 class="sound-section">Song info</h3><ion-list inset>${rows}</ion-list>${content}</div>`;
 }

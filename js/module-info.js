@@ -8,7 +8,7 @@ const text = (bytes, offset, length) => {
   const field = bytes.subarray(offset, offset + length);
   const end = field.indexOf(0);
   return String.fromCharCode(...field.subarray(0, end < 0 ? field.length : end))
-    .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim();
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 };
 
 export function parseMODHeader(bytes) {
@@ -25,7 +25,7 @@ export function parseMODHeader(bytes) {
       finetune:fine < 8 ? fine : fine - 16, volume:bytes[p+25],
       loopStart:word(bytes,p+26)*2, loopLength:word(bytes,p+28)*2};
   });
-  return {title:text(bytes,0,20), signature, positions, patterns:new Set(orders).size, samples};
+  return {title:text(bytes,0,20).trim(), signature, positions, patterns:new Set(orders).size, samples};
 }
 
 // Request only the header. A server may ignore Range, so stop reading after
@@ -37,7 +37,6 @@ export async function fetchMODInfo(path, {signal, fetcher=fetch}={}) {
   if (response.status === 206 && range && !/^bytes\s+0-\d+\/(?:\d+|\*)$/i.test(range)) throw new Error('Modland returned an unexpected byte range.');
   const sizeFromRange = range?.match(/\/(\d+)$/)?.[1];
   const size = sizeFromRange ? Number(sizeFromRange) : response.status === 200 ? Number(response.headers.get('Content-Length')) || null : null;
-  const modified = response.headers.get('Last-Modified');
   if (!response.body) throw new Error('This browser cannot read the module header.');
   const reader = response.body.getReader(), header = new Uint8Array(MOD_HEADER_SIZE);
   let used = 0;
@@ -49,5 +48,5 @@ export async function fetchMODInfo(path, {signal, fetcher=fetch}={}) {
       header.set(value.subarray(0,count),used); used += count;
     }
   } finally { await reader.cancel().catch(()=>{}); }
-  return {header:parseMODHeader(header.subarray(0,used)), size, modified};
+  return {header:parseMODHeader(header.subarray(0,used)), size};
 }

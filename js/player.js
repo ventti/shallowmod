@@ -40,7 +40,7 @@ export class Player extends EventTarget {
       const data = await response.arrayBuffer();
       if (gen !== this.generation) return;
       try {
-        this.moduleInfo = {path:item.path, header:parseMODHeader(new Uint8Array(data)), size:data.byteLength, modified:response.headers.get('Last-Modified')};
+        this.moduleInfo = {path:item.path, header:parseMODHeader(new Uint8Array(data)), size:data.byteLength};
         this.emit('info',this.moduleInfo);
       } catch { /* Playback reports unsupported files through the worker. */ }
       this.setState('loading', 'Preparing module…');
