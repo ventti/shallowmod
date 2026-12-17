@@ -6,7 +6,9 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ('index.html', 'privacy.html', 'favicon.svg', 'assets/ptplay', 'assets/ust.wasm')
+FILES = ('index.html', 'privacy.html', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
+         'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+         'icons/apple-touch-icon.png', 'assets/ptplay', 'assets/ust.wasm')
 DIRECTORIES = {'css': '.css', 'js': '.js', 'icons': '.svg'}
 SOURCE = 'https://modland.com/allmods.zip'
 

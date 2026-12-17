@@ -11,7 +11,7 @@ const candidates = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Co
 const browserPath = candidates.find(existsSync);
 if (!browserPath) { console.error('Set CHROME_PATH to a Chrome or Chromium executable.'); process.exit(1); }
 const root = path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..'));
-const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
+const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm','.webmanifest':'application/manifest+json','.png':'image/png','.ico':'image/x-icon'};
 const server = http.createServer((req,res)=>{
   const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
   const file=path.resolve(root,'.'+(name==='/'?'/index.html':name));
@@ -28,6 +28,19 @@ async function main() {
     phone.on('pageerror',e=>console.error('Phone page error:',e));
     await phone.goto(url);
     await phone.waitForSelector('.home .chips ion-chip');
+    const manifest=await (await phone.context().newCDPSession(phone)).send('Page.getAppManifest');assert.deepEqual(manifest.errors,[]);assert.equal(JSON.parse(manifest.data).name,'ShallowMOD');
+    const icons=await phone.evaluate(async()=>{
+      const link=document.querySelector('link[rel="manifest"]'),apple=document.querySelector('link[rel="apple-touch-icon"]');
+      const manifest=await (await fetch(link.href)).json();const images=[];
+      for(const entry of [...manifest.icons,{src:apple.href}]){
+        const image=await createImageBitmap(await (await fetch(entry.src)).blob()),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const g=canvas.getContext('2d');g.drawImage(image,0,0);const pixels=g.getImageData(0,0,image.width,image.height).data;
+        let outside=0;if(entry.purpose==='maskable')for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){if(Math.hypot(x+.5-image.width/2,y+.5-image.height/2)>image.width*.405){const i=(y*image.width+x)*4;if(Math.abs(pixels[i]-41)>4||Math.abs(pixels[i+1]-34)>4||Math.abs(pixels[i+2]-39)>4)outside++;}}
+        images.push({width:image.width,height:image.height,cornerAlpha:pixels[3],outside});
+      }
+      return {display:manifest.display,images};
+    });
+    assert.equal(icons.display,'standalone');assert.deepEqual(icons.images.map(i=>[i.width,i.height]),[[192,192],[512,512],[512,512],[180,180]]);assert.equal(icons.images[0].cornerAlpha,0);assert.equal(icons.images[2].cornerAlpha,255);assert.equal(icons.images[2].outside,0,'maskable artwork must remain in the safe zone');
+    const svgIcon=await phone.evaluate(async()=>{const img=new Image();img.src='favicon.svg';await img.decode();const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.drawImage(img,0,0,128,128);const px=g.getImageData(0,0,128,128).data;let colorful=0;for(let i=0;i<px.length;i+=4)if(Math.max(px[i],px[i+1],px[i+2])-Math.min(px[i],px[i+1],px[i+2])>40&&px[i+3]>240)colorful++;return {cornerAlpha:px[3],colorful};});assert.equal(svgIcon.cornerAlpha,0);assert(svgIcon.colorful>500,'SVG favicon must render the rainbow');
     assert(await phone.locator('#title-toolbar').isHidden());
     assert.equal(await phone.locator('.home .chips ion-chip').count(),10);
     assert.equal(await phone.locator('.home .shelf-card').count(),7);

@@ -21,7 +21,7 @@ class SiteBuildTest(unittest.TestCase):
             file.write_bytes(b'asset')
         for directory, ext in site.DIRECTORIES.items():
             folder = self.root / directory
-            folder.mkdir()
+            folder.mkdir(exist_ok=True)
             (folder / ('asset' + ext)).write_text('asset')
         self.index = self.root / 'data/index.json'
         self.index.parent.mkdir()
