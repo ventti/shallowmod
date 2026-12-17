@@ -4,3 +4,6 @@ _site/
 *.wav
 __pycache__/
 *.py[cod]
+.firebase/
+firebase-debug.log
+firestore-debug.log

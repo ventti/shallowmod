@@ -4,7 +4,7 @@ const {existsSync,createReadStream}=require('node:fs');
 const path=require('node:path'), http=require('node:http'), assert=require('node:assert/strict');
 const executable=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
 if(!executable)throw Error('Set CHROME_PATH to a Chrome or Chromium executable.');
-const root=path.resolve(__dirname,'..'), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
+const root=path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..')), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname), file=path.resolve(root,'.'+(name==='/'?'/index.html':name));if(!file.startsWith(root+path.sep))return res.writeHead(403).end();res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');const input=createReadStream(file);input.on('error',()=>{if(!res.headersSent)res.writeHead(404);res.end();});input.pipe(res);});
 const file=Buffer.alloc(1084+1024+14);file.write('Embedded title',0);file.write('  BASS & <tone>  ',20);file[43]=5;file[44]=15;file[45]=64;file[47]=1;file[49]=2;file.write('<img src=x onerror=1>',50);file[103]=2;file[105]=21;file.write('  final credit  ',140);file[950]=1;file.write('M.K.',1080);file[1084+16+2]=15; // F00
 const hash='#/track/Protracker/4-Mat/06-11-90%20crosswind.mod';

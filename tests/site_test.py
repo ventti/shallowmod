@@ -1,0 +1,79 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('build_site', 'tools/build_site.py')
+site = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(site)
+
+
+class SiteBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / 'source'
+        self.root.mkdir()
+        for name in site.FILES:
+            file = self.root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'asset')
+        for directory, ext in site.DIRECTORIES.items():
+            folder = self.root / directory
+            folder.mkdir()
+            (folder / ('asset' + ext)).write_text('asset')
+        self.index = self.root / 'data/index.json'
+        self.index.parent.mkdir()
+        self.index.write_text(json.dumps({'source': site.SOURCE, 'tracks': [['Protracker/a/song.mod', 123]]}))
+        self.output = Path(self.tmp.name) / 'output'
+
+    def test_allowlist_and_fresh_output(self):
+        for name in ('assets/song.mod', 'js/song.mod', 'data/allmods.zip', 'css/.hidden.css', 'icons/secret.txt', 'private.txt'):
+            (self.root / name).write_text('do not publish')
+        (self.root / 'js/nested').mkdir()
+        (self.root / 'js/nested/hidden.js').write_text('do not publish')
+        self.output.mkdir()
+        (self.output / 'old.mod').write_text('do not publish')
+        site.build_site(self.root, self.output, self.index)
+        files = {p.relative_to(self.output).as_posix() for p in self.output.rglob('*') if p.is_file()}
+        self.assertEqual(files, set(site.FILES) | {'data/index.json', 'css/asset.css', 'js/asset.js', 'icons/asset.svg'})
+        self.assertEqual((self.output / 'data/index.json').read_text(), self.index.read_text())
+
+    def test_small_or_wrong_catalogue_cannot_replace_existing_site(self):
+        self.output.mkdir()
+        (self.output / 'old').write_text('preserved')
+        with self.assertRaises(ValueError):
+            site.build_site(self.root, self.output, self.index, min_tracks=2)
+        self.index.write_text(json.dumps({'source': 'unexpected', 'tracks': [1]}))
+        with self.assertRaises(ValueError):
+            site.build_site(self.root, self.output, self.index)
+        self.assertEqual((self.output / 'old').read_text(), 'preserved')
+
+    def test_cannot_overwrite_source_or_catalogue(self):
+        for target in (self.root, self.root.parent, self.root / 'css', self.index.parent):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                site.build_site(self.root, target, self.index)
+        self.assertTrue(self.index.exists())
+
+    def test_missing_or_linked_asset_fails_before_removal(self):
+        self.output.mkdir()
+        (self.output / 'old').write_text('preserved')
+        file = self.root / 'js/asset.js'
+        file.unlink()
+        file.symlink_to(self.root / 'index.html')
+        with self.assertRaises(ValueError):
+            site.build_site(self.root, self.output, self.index)
+        self.assertTrue((self.output / 'old').exists())
+
+    def test_firebase_configuration_deploys_hosting_only(self):
+        config = json.loads(Path('firebase.json').read_text())
+        self.assertEqual(config['hosting']['public'], '_site')
+        self.assertNotIn('storage', config)
+        self.assertNotIn('firestore', config)
+        self.assertNotIn('redirects', config['hosting'])
+        self.assertNotIn('rewrites', config['hosting'])
+
+
+if __name__ == '__main__':
+    unittest.main()

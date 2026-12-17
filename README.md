@@ -75,3 +75,29 @@ Result: **0.993 overall waveform correlation**, −0.3 ms alignment, 0.999 envel
 The independent repository starts with ShallowSID's tracked source at `5a108f5`; the interface styling and structure are adapted from it. The additional sync and Help flows are adapted from its `c95f430` revision. ShallowSID is GPL-2.0; see [LICENSE](LICENSE). The original sibling checkout is not modified.
 
 The pinned replay engine's source, revision, MIT license, Musashi notice, and upstream documentation are in [vendor/protracker](vendor/protracker). Its original ProTracker playroutine is credited to Peter “Crayon” Hanning / Mushroom Studios, 1992; its distribution was released as public domain as described in the upstream README. The files are retained for attribution and inspection; see the upstream repository for its original build layout and rebuild instructions. Modland hosts the module files and remains their source.
+
+## Firebase Hosting and GitHub Actions
+
+The production site is [shallowmod.web.app](https://shallowmod.web.app/) (also `shallowmod.firebaseapp.com`). The `shallowmod` Firebase project is separate from ShallowSID. No MOD files are mirrored or uploaded: the site contains the app, the replay engine and a metadata-only index; browsers download songs directly from Modland.
+
+[The workflow](.github/workflows/site.yml) tests every pull request and main push, then deploys successful main pushes, manual runs and a daily 03:17 UTC refresh to Firebase Hosting. It rebuilds the catalogue from Modland's `allmods.zip` (a list of paths and sizes, not music) and tests the staged site. A failed download, a suspiciously small index (under 50,000 tracks) or a failed test leaves the previous site in place. Deployments are serialized; older builds are skipped if main has moved on. GitHub may disable scheduled workflows after prolonged repository inactivity; re-enable them in the Actions tab if needed.
+
+`tools/build_site.py` recreates `_site` from an explicit allowlist: HTML, favicon, top-level CSS/JS/SVG assets, the two replay binaries, and `data/index.json`. It does not copy source trees, archives or music files. If adding a different type of public asset or nested asset directory, update the allowlist and its tests. To build and test locally:
+
+```sh
+npm ci
+npm test
+python3 tools/build_index.py --output /tmp/shallowmod-index.json
+python3 tools/build_site.py --index /tmp/shallowmod-index.json --min-tracks 50000
+SHALLOWMOD_WEB_ROOT="$PWD/_site" npm run test:browser
+# Preview locally; use a demo project so no cloud project is changed:
+firebase emulators:start --only hosting --project demo-shallowmod
+```
+
+Deploying manually, if needed, requires Firebase CLI 15.31.0 and Hosting permission on the **ShallowMOD** project: `firebase deploy --only hosting --project shallowmod`. This changes the live site. Always build `_site` first. Neither the configuration nor the workflow deploys Firestore rules or creates a database; cloud sync stays unavailable until independently configured as described above.
+
+### Deployment identity
+
+GitHub uses Workload Identity Federation, not a stored service-account key. The configured repo variables are `FIREBASE_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`. The `shallowmod-ci` service account in the ShallowMOD project has Firebase Hosting Admin and Firebase Viewer; it has no Firestore write role. The identity provider requires this repository's immutable GitHub repository/owner IDs and `refs/heads/main`; pull requests and forks cannot deploy. The `production` GitHub environment can be given additional approval or branch protection in repository settings. Project and GitHub administrators can review or revoke this identity in Google Cloud IAM and GitHub Actions variables.
+
+For a replacement project, enable IAM, IAM Credentials, Security Token Service and Firebase Hosting APIs; create a Hosting site and a dedicated service account with Hosting Admin and Firebase Viewer; create an OIDC workload identity pool/provider for `https://token.actions.githubusercontent.com`; restrict the provider using the actual `repository_id`, `repository_owner_id` and main-branch `ref` claims; grant `roles/iam.workloadIdentityUser` on the service account only to that repository's principal set; and set the three repository variables to the new project, provider and service-account email. Update `.firebaserc` and the workflow's environment URL to match. Never reuse ShallowSID's credentials or a service-account JSON key.

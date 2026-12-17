@@ -4,7 +4,7 @@ const {existsSync,createReadStream,readFileSync}=require('node:fs');
 const path=require('node:path'), http=require('node:http'), assert=require('node:assert/strict');
 const browserPath=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
 if(!browserPath)throw Error('Set CHROME_PATH to a Chrome or Chromium executable.');
-const root=path.resolve(__dirname,'..'), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
+const root=path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..')), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname), file=path.resolve(root,'.'+(name==='/'?'/index.html':name));if(!file.startsWith(root+path.sep))return res.writeHead(403).end();res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');const input=createReadStream(file);input.on('error',()=>{if(!res.headersSent)res.writeHead(404);res.end();});input.pipe(res);});
 const a='Protracker/4-Mat/06-11-90 crosswind.mod', b='Protracker/4-Mat/1978.mod';
 const emulator=process.env.SHALLOWMOD_EMULATOR || '';

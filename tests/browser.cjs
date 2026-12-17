@@ -10,7 +10,7 @@ const song = '#/track/Protracker/4-Mat/06-11-90%20crosswind.mod';
 const candidates = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].filter(Boolean);
 const browserPath = candidates.find(existsSync);
 if (!browserPath) { console.error('Set CHROME_PATH to a Chrome or Chromium executable.'); process.exit(1); }
-const root = path.resolve(__dirname,'..');
+const root = path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..'));
 const types = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
 const server = http.createServer((req,res)=>{
   const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
