@@ -37,6 +37,7 @@ jobs:
       - run: npm run test:browser
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
+      - run: npm run test:sound-browser
       - run: npm run test:sync-browser
       - run: npm install --global firebase-tools@15.31.0 --no-audit --no-fund
       - run: npm run test:firestore

@@ -1,5 +1,5 @@
 import { songTimeline } from './mod.js';
-let ex, moduleBytes, program, rate, cursor = 0, timeline;
+let ex, moduleBytes, program, rate, cursor = 0, timeline, model = 'A500';
 function upload(bytes) {
   if (bytes.length > ex.ust_scratch_size()) throw new Error('File exceeds replay engine memory.');
   const ptr = ex.ust_scratch();
@@ -12,7 +12,7 @@ function reset() {
   if (code) throw new Error(`Could not load ProTracker replay (${code}).`);
   code = ex.ust_load_module(upload(moduleBytes), moduleBytes.length);
   if (code) throw new Error(`Unsupported module (${code}).`);
-  ex.ust_set_filter(1); // A500 fixed and tune-controlled LED filters
+  ex.ust_set_filter(model === 'A1200' ? 2 : 1); // Both models retain the tune-controlled LED filter.
   ex.ust_set_declick(0);
   ex.ust_play();
   cursor = 0;
@@ -33,7 +33,7 @@ function render(frames, left, right, offset = 0) {
 self.onmessage = async ({data: msg}) => {
   try {
     if (msg.type === 'init') {
-      rate = msg.rate; moduleBytes = new Uint8Array(msg.module);
+      rate = msg.rate; model = msg.model === 'A1200' ? 'A1200' : 'A500'; moduleBytes = new Uint8Array(msg.module);
       timeline = songTimeline(moduleBytes, rate);
       if (timeline.reason === 'limit') throw new Error('Unsupported module: song exceeds the replay time or control-flow limit.');
       const [wasm, play] = await Promise.all([
@@ -45,6 +45,9 @@ self.onmessage = async ({data: msg}) => {
       ex._initialize?.();
       reset();
       self.postMessage({type:'ready', timeline});
+    } else if (msg.type === 'model') {
+      model = msg.model === 'A1200' ? 'A1200' : 'A500';
+      reset();
     } else if (msg.type === 'render') {
       const start = Math.max(0, Math.min(timeline.frames, msg.start));
       if (start < cursor) reset();

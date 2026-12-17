@@ -7,6 +7,7 @@ import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
 import { paintAvatars } from './avatars.js';
 import { swipeable, preventDoubleTapZoom } from './gestures.js';
 import { AppearanceSettings, DEFAULT_HUE, accentRgb } from './appearance.js';
+import { SoundSettings, DEFAULT_MODEL, DEFAULT_MIX } from './sound-settings.js';
 import { HELP, ABOUT } from './help.js';
 import { SyncStore } from './sync-store.js';
 import { SyncService } from './sync.js';
@@ -44,7 +45,9 @@ syncStore=new SyncStore(stateForSync, patch=>{
   if('plays' in patch) plays=patch.plays;
   for(const [key,value] of Object.entries(patch)) rawSave(key,value);
 },read('syncMeta',{}),meta=>rawSave('syncMeta',meta));
-const sound=new EventTarget(); sound.presets=[]; sound.syncPrefs={}; sound.applySynced=()=>{};
+const sound=new SoundSettings();
+function applySound() { player.setModel(sound.model); player.setStereoMix(sound.mix); }
+sound.addEventListener('change',applySound); applySound();
 const searchHistory=new SearchHistory();
 const sync=new SyncService({store:syncStore,sound,appearance,searches:searchHistory});
 const syncSheet=new SyncSheet(sync,{onOpen:()=>navigate('settings',{settingsPage:'Playlist cloud sync'}),onImportData:()=>$('user-data-input').click(),onExportData:exportUserData,onPasskeyBlocked:()=>notify('This browser cannot use passkeys. Use a sync key instead.')});
@@ -198,7 +201,14 @@ function render() {
     if(!trackItem) $('view').innerHTML='<div class="empty"><p>This module is not in the Modland index.</p></div>';
     else {loadTrackInfo(trackItem);$('view').innerHTML=`<section class="composer-head">${thumb(trackItem,'thumb tune-cover')}<h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta"><a href="#" data-track-author>${esc(trackItem.author)}</a></p><div class="playlist-head composer-actions"><ion-button data-track-play><ion-icon slot="start" name="play"></ion-icon>Play</ion-button><ion-button data-track-folder fill="clear"><ion-icon slot="start" name="folder-outline"></ion-icon>Folder</ion-button><ion-button data-track-share fill="clear"><ion-icon slot="start" name="share-outline"></ion-icon>Share</ion-button></div></section>${moduleInfoView(trackItem)}`;}
   } else if(view==='settings') {
-    if(settingsPage==='Appearance') {
+    if(settingsPage==='Sound') {
+      $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Amiga model</h3><ion-list inset><ion-item lines="none"><ion-segment id="sound-model" data-setting="engine" value="${sound.model}" aria-label="Amiga sound model"><ion-segment-button value="A500"><ion-label>A500</ion-label></ion-segment-button><ion-segment-button value="A1200"><ion-label>A1200</ion-label></ion-segment-button></ion-segment></ion-item></ion-list><p class="sound-note">A500 adds the fixed output filter. Both models follow the module’s LED filter commands.</p><h3 class="sound-section">Post-stereo mix</h3><ion-list inset><ion-item lines="none"><ion-range id="sound-mix" min="0" max="100" step="1" value="${sound.mix}" aria-label="Post-stereo mix"><div slot="label">Mix <span class="range-value" id="sound-mix-value">${sound.mix}%</span></div></ion-range></ion-item></ion-list><p class="sound-note">0% is original stereo; 100% mixes both channels to mono.</p><ion-list inset><ion-item button detail="false" id="sound-reset" lines="none" ${sound.model===DEFAULT_MODEL&&sound.mix===DEFAULT_MIX?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
+      const updateReset=()=>{$('sound-reset').disabled=sound.model===DEFAULT_MODEL&&sound.mix===DEFAULT_MIX;};
+      $('sound-model').addEventListener('ionChange',e=>{sound.setModel(e.detail.value);updateReset();});
+      $('sound-mix').addEventListener('ionInput',e=>{const mix=Number(e.detail.value);player.setStereoMix(mix);$('sound-mix-value').textContent=`${mix}%`;});
+      $('sound-mix').addEventListener('ionChange',e=>{sound.setMix(Number(e.detail.value));updateReset();});
+      $('sound-reset').addEventListener('click',()=>{sound.reset();$('sound-model').value=sound.model;$('sound-mix').value=sound.mix;$('sound-mix-value').textContent=`${sound.mix}%`;updateReset();});
+    } else if(settingsPage==='Appearance') {
       $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Accent color</h3><ion-list inset><ion-item><ion-range id="accent-hue" class="appearance-hue" min="0" max="360" step="1" value="${appearance.hue}" aria-label="Accent hue"><div slot="label">Hue <span class="range-value" id="accent-value">${appearance.hue}°</span></div></ion-range></ion-item><ion-item button detail="false" id="accent-reset" lines="none" ${appearance.hue===DEFAULT_HUE?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
       $('accent-hue').addEventListener('ionInput',e=>applyAppearance(Number(e.detail.value)));$('accent-hue').addEventListener('ionChange',e=>appearance.setHue(Number(e.detail.value)));$('accent-reset').addEventListener('click',()=>{appearance.setHue(DEFAULT_HUE);$('accent-hue').value=appearance.hue;});
     } else if(settingsPage==='Playlist cloud sync') { syncSheet.render();
@@ -212,6 +222,7 @@ function render() {
       const article=$('view').querySelector('article'); fetch('privacy.html').then(r=>{if(!r.ok)throw Error();return r.text();}).then(html=>{const main=new DOMParser().parseFromString(html,'text/html').querySelector('main');main.querySelector('h1')?.remove();main.querySelector('a[href="./"]')?.parentElement.remove();if(article.isConnected)article.innerHTML=main.innerHTML;}).catch(()=>{if(article.isConnected)article.textContent='Could not load Privacy. Please try again.';});
     } else $('view').innerHTML=`<div class="settings-container sound-content"><ion-list inset class="settings-menu">
       <ion-item button detail="true" data-settings="Playlist cloud sync" lines="full" ${sync.configured?'':'class="unconfigured"'}><ion-icon slot="start" name="${!sync.enabled?'cloud-outline':sync.status==='error'?'cloud-offline-outline':'cloud-done-outline'}"></ion-icon><ion-label>Playlist cloud sync${sync.configured?'':'<p>Not configured</p>'}</ion-label></ion-item>
+      <ion-item button detail="true" data-settings="Sound" lines="full"><ion-icon slot="start" name="volume-high-outline"></ion-icon><ion-label>Sound</ion-label></ion-item>
       <ion-item button detail="true" data-settings="Appearance" lines="none"><ion-icon slot="start" name="color-palette-outline"></ion-icon><ion-label>Appearance</ion-label></ion-item></ion-list>
       <ion-list inset class="settings-menu"><ion-item button detail="true" data-settings="Help" lines="full"><ion-icon slot="start" name="help-circle-outline"></ion-icon><ion-label>Help</ion-label></ion-item>
       <ion-item button detail="true" data-settings="Privacy" lines="full"><ion-icon slot="start" name="shield-checkmark-outline"></ion-icon><ion-label>Privacy</ion-label></ion-item>
@@ -295,7 +306,7 @@ function drawWave() {
   const ratio=devicePixelRatio||1, w=Math.round(rect.width*ratio), h=Math.round(rect.height*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   const ctx=canvas.getContext('2d'), style=getComputedStyle(canvas); ctx.clearRect(0,0,w,h);
-  const colors={played:style.getPropertyValue('--wave-played').trim()||'#a99cff',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
+  const colors={played:style.getPropertyValue('--wave-played').trim()||'#ffc49c',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
   const barW=Math.max(2,Math.round(3*ratio)), gap=Math.max(1,Math.round(ratio)), count=Math.floor(w/(barW+gap)), total=Math.max(1,Math.ceil(player.duration*10));
   for(let i=0;i<count;i++) {
     const a=Math.floor(i*total/count), b=Math.max(a+1,Math.ceil((i+1)*total/count));let peak=0,known=false;

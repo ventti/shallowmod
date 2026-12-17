@@ -38,3 +38,22 @@ test('WASM completes finite E6 loops before F00', async()=>{
   const actual=await actualEnd(b), timeline=songTimeline(b);
   assert.equal(timeline.rows,6);assert.equal(timeline.reason,'F00');assert(Math.abs(actual.time-timeline.duration)<0.02,`${actual.time} vs ${timeline.duration}`);
 });
+
+async function renderFilter(model, ledEffect) {
+  const b=sampleModule();effect(b,0,14,ledEffect); // E00 = LED on, E01 = LED off
+  const ex=(await WebAssembly.instantiate(wasm,{})).instance.exports;
+  ex._initialize?.();ex.ust_init(48000);const ptr=ex.ust_scratch();
+  new Uint8Array(ex.memory.buffer,ptr,program.length).set(program);assert.equal(ex.ust_load_program(ptr,program.length),0);
+  new Uint8Array(ex.memory.buffer,ptr,b.length).set(b);assert.equal(ex.ust_load_module(ptr,b.length),0);
+  ex.ust_set_filter(model);ex.ust_play();
+  const result=new Float32Array(8192);
+  for(let i=0;i<result.length;i+=4096){ex.ust_render(4096);result.set(new Float32Array(ex.memory.buffer,ex.ust_out_l(),4096),i);}
+  return result.subarray(2048); // after the first tracker tick applied E0x
+}
+const difference=(a,b)=>a.reduce((sum,x,i)=>sum+Math.abs(x-b[i]),0)/a.length;
+test('A1200 omits A500 fixed filter but retains tune-controlled LED filtering',async()=>{
+  const none=await renderFilter(0,1),a500=await renderFilter(1,1),a1200=await renderFilter(2,1),a1200Led=await renderFilter(2,0);
+  assert(difference(none,a500)>0.0001,'A500 fixed filter must change output');
+  assert(difference(none,a1200)<1e-7,'A1200 LED-off output must not use the A500 fixed filter');
+  assert(difference(a1200,a1200Led)>0.0001,'A1200 must honor E00 LED filtering');
+});

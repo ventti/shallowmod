@@ -464,7 +464,7 @@ static double   rate = 48000.0;
 static uint32_t module_len = 0;
 static uint32_t module_slots = 0;    /* patterns the loaded module has room for */
 static int      playing = 0;
-static int      filter_model = 1;   /* 0: none, 1: A500 (fixed RC + LED filter) */
+static int      filter_model = 1;   /* 0: none, 1: A500 (fixed + LED), 2: A1200 (LED only) */
 
 static double cpu_acc = 0, paula_acc = 0;
 static int    cia_rem = 0;
@@ -827,7 +827,7 @@ EXPORT void ust_set_mix(int c, float left, float right, int ramp) {
     }
 }
 
-EXPORT void ust_set_filter(int on)    { filter_model = on ? 1 : 0; }
+EXPORT void ust_set_filter(int model) { filter_model = model == 2 ? 2 : model ? 1 : 0; }
 EXPORT void ust_set_led(int on)       { ciaa_pra = (uint8_t)((ciaa_pra & ~2) | (on ? 0 : 2)); }
 EXPORT void ust_set_declick(int on)   { declick = on ? 1 : 0; }
 
@@ -931,13 +931,13 @@ EXPORT int ust_render(int frames) {
             fr = n ? (r / (float)n + fadeR) / 16384.0f : 0.f;
         }
 
-        if (filter_model) {
+        if (filter_model == 1) {                         /* A500 fixed low-pass */
             rc_l += rc_a * (fl - rc_l); fl = rc_l;
             rc_r += rc_a * (fr - rc_r); fr = rc_r;
-            if (!(ciaa_pra & 2)) {                     /* LED on -> filter on */
-                float y = bq_b0 * fl + bq_l1; bq_l1 = bq_b1 * fl - bq_a1 * y + bq_l2; bq_l2 = bq_b2 * fl - bq_a2 * y; fl = y;
-                y = bq_b0 * fr + bq_r1;       bq_r1 = bq_b1 * fr - bq_a1 * y + bq_r2; bq_r2 = bq_b2 * fr - bq_a2 * y; fr = y;
-            }
+        }
+        if (filter_model && !(ciaa_pra & 2)) {          /* both models: tune-controlled LED */
+            float y = bq_b0 * fl + bq_l1; bq_l1 = bq_b1 * fl - bq_a1 * y + bq_l2; bq_l2 = bq_b2 * fl - bq_a2 * y; fl = y;
+            y = bq_b0 * fr + bq_r1;       bq_r1 = bq_b1 * fr - bq_a1 * y + bq_r2; bq_r2 = bq_b2 * fr - bq_a2 * y; fr = y;
         }
         out_l[f] = fl;
         out_r[f] = fr;

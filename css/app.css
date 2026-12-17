@@ -1,4 +1,4 @@
-/* ShallowSID: small overrides on top of Ionic. Always dark; colors are tokens on :root. */
+/* ShallowMOD: small overrides on top of Ionic. Always dark; colors are tokens on :root. */
 
 /* Keep dialog contents hidden until Ionic takes over their visibility. */
 ion-modal:not(.hydrated) {
@@ -10,16 +10,16 @@ ion-modal:not(.hydrated) {
 .ios body,
 .md body {
   /* Default accent RGB; Appearance overrides it. Shade and tint follow it. */
-  --ion-color-primary-rgb: 169, 156, 255;
+  --ion-color-primary-rgb: 255, 196, 156;
   --ion-color-primary: rgb(var(--ion-color-primary-rgb));
-  --ion-color-primary-contrast: #16131f;   /* = --app-bg; Ionic needs it literal, with its rgb */
-  --ion-color-primary-contrast-rgb: 22, 19, 31;
+  --ion-color-primary-contrast: #1b171b;   /* = --app-bg; Ionic needs it literal, with its rgb */
+  --ion-color-primary-contrast-rgb: 27, 23, 27;
   --ion-color-primary-shade: color-mix(in srgb, var(--ion-color-primary) 88%, black);
   --ion-color-primary-tint: color-mix(in srgb, var(--ion-color-primary) 90%, white);
 
   /* The grays: every one in the app comes from these. */
-  --app-bg: #16131f;                     /* page, bars, rows; dark text on accents */
-  --app-surface: #221d31;                /* tiles, covers, the tab bar, tag capsules */
+  --app-bg: #1b171b;                     /* page, bars, rows; dark text on accents */
+  --app-surface: #292227;                /* tiles, covers, the tab bar, tag capsules */
   --app-text: #ffffff;
   --app-muted: var(--ion-color-medium);  /* secondary text */
   --app-border: rgba(255, 255, 255, 0.1);
@@ -27,7 +27,7 @@ ion-modal:not(.hydrated) {
   --app-shadow: rgba(0, 0, 0, 0.35);
 
   --ion-background-color: var(--app-bg);
-  --ion-background-color-rgb: 22, 19, 31;
+  --ion-background-color-rgb: 27, 23, 27;
   --ion-toolbar-background: var(--app-bg);
   --ion-tab-bar-background: var(--app-surface);
   --ion-tab-bar-background-focused: var(--app-surface);
@@ -227,7 +227,7 @@ body.has-side-panel .mini {
 }
 
 .favorites-thumb {
-  background: linear-gradient(135deg, #a99cff, #5b4aa3);
+  background: linear-gradient(135deg, #e7b09b, #885963);
   color: var(--app-bg);
   font-size: 20px;
   --art-icon: #ffd166;
@@ -371,7 +371,7 @@ body.has-side-panel .mini {
   opacity: 1;
 }
 
-.mix-art-0 { background: linear-gradient(135deg, #a99cff, #5b4aa3); --art-icon: #c4466f; }
+.mix-art-0 { background: linear-gradient(135deg, #e7b09b, #885963); --art-icon: #4f74a8; }
 .mix-art-1 { background: linear-gradient(135deg, #8cc2ec, #3d5c9c); --art-icon: #6cbf5a; }
 .mix-art-2 { background: linear-gradient(135deg, #e6c070, #8c6332); --art-icon: #6cbf5a; }
 .mix-art-3 { background: linear-gradient(135deg, #b9df85, #426e3e); --art-icon: #c4466f; }
@@ -618,7 +618,7 @@ ion-app > .np {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #6c5eb5, #2e2560) center / cover no-repeat;
+  background: linear-gradient(135deg, #8b6068, #392c34) center / cover no-repeat;
   image-rendering: pixelated;
   color: var(--app-text);
   font-size: clamp(32px, 12vw, 64px);

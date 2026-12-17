@@ -77,7 +77,7 @@ exported `memory`.
 | `ust_load_module(ptr, len)` | load a 31 instrument module verbatim, run `mt_init` |
 | `ust_play()`, `ust_stop()` | set `mt_Enable` / call `mt_end` |
 | `ust_render(frames)` | advance CPU, CIA and Paula; output in `ust_out_l()` / `ust_out_r()` (float, ≤ 4096 frames) |
-| `ust_set_filter(0/1)`, `ust_set_led(0/1)` | A500 output filter model and the LED filter (the routine switches it with `E0x`) |
+| `ust_set_filter(0/1/2)`, `ust_set_led(0/1)` | ShallowMOD extension: no filters (0), A500 fixed + LED (1), or A1200 LED only (2); the routine switches LED filtering with `E0x` |
 | `ust_set_declick(0/1)` | 1 ms ramps on volume changes and note starts, like modern players do; off by default, since Paula produces hard steps and the routine writes volumes before restarting DMA |
 | `ust_song_pos()`, `ust_row()`, `ust_speed()`, `ust_tempo()`, `ust_tick_hz()`, `ust_pattern()`, `ust_song_len()`, `ust_title()`, `ust_cell(ch)` | replayer state |
 | `ust_chan_period(ch)`, `ust_chan_volume(ch)`, `ust_chan_dma(ch)` | Paula register view |
@@ -105,8 +105,7 @@ npm run wasm       # rebuild assets/ust.wasm and the native harness
 
 Pushing to `main` deploys `dist/` to GitHub Pages through
 `.github/workflows/pages.yml` (set the repository's Pages source to "GitHub
-Actions" once). The committed `assets/ust.wasm` is what gets deployed, so
-rebuild it with `npm run wasm` after changing the emulator.
+Actions" once). ShallowMOD carries a small local A1200 filter extension in `emu/ust.c`; its deployed binary is `../../assets/ust.wasm`. Rebuild with Emscripten after changing the emulator, then copy the generated `assets/ust.wasm` into ShallowMOD's top-level `assets` directory.
 
 ## Testing against references
 

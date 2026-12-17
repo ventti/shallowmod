@@ -1,5 +1,6 @@
 import { archiveURL } from './mod.js';
 import { parseMODHeader } from './module-info.js';
+import { DEFAULT_MODEL, DEFAULT_MIX, validModel, validMix, stereoGains } from './sound-settings.js';
 const CACHE_SECONDS = 32;
 export class Player extends EventTarget {
   constructor() {
@@ -10,13 +11,52 @@ export class Player extends EventTarget {
     this.shuffle = localStorage.getItem('shallowmod.shuffle') === 'true';
     this.cache = new Map(); this.peaks = new Map(); this.pending = new Map();
     this.seq = 0; this.generation = 0; this.sources = new Set();
+    this.model = DEFAULT_MODEL; this.stereoMix = DEFAULT_MIX; this.workerReady = false;
     setInterval(() => this.tick(), 120);
   }
   emit(name, detail = {}) { this.dispatchEvent(new CustomEvent(name, {detail})); }
   setState(state, message = '') { this.state = state; this.message = message; this.emit('state', {state, message}); }
   get audio() {
-    if (!this.context) this.context = new AudioContext();
+    if (!this.context) {
+      const ac = this.context = new AudioContext();
+      const split = ac.createChannelSplitter(2), merge = ac.createChannelMerger(2);
+      this.mixInput = split; this.mixOutput = merge;
+      this.mixDirect = [ac.createGain(), ac.createGain()];
+      this.mixCross = [ac.createGain(), ac.createGain()];
+      for (let ch=0; ch<2; ch++) {
+        split.connect(this.mixDirect[ch], ch); this.mixDirect[ch].connect(merge, 0, ch);
+        split.connect(this.mixCross[ch], ch); this.mixCross[ch].connect(merge, 0, 1-ch);
+      }
+      merge.connect(ac.destination);
+      this.applyMix(true);
+    }
     return this.context;
+  }
+  applyMix(immediate=false) {
+    if (!this.context) return;
+    const {direct,cross}=stereoGains(this.stereoMix), now=this.context.currentTime;
+    for (const [nodes,value] of [[this.mixDirect,direct],[this.mixCross,cross]]) for (const node of nodes) {
+      node.gain.cancelScheduledValues(now);
+      if (immediate) node.gain.setValueAtTime(value,now);
+      else node.gain.setTargetAtTime(value,now,0.01);
+    }
+  }
+  setStereoMix(mix) {
+    if (!validMix(mix) || mix===this.stereoMix) return;
+    this.stereoMix=mix; this.applyMix();
+  }
+  setModel(model) {
+    if (!validModel(model) || model===this.model) return;
+    this.model=model;
+    if (!this.workerReady) return; // The pending init reads the latest choice when ready.
+    if (this.state==='playing') this.tick();
+    if (!this.workerReady) return; // Tick may have advanced to another track.
+    const playing=this.state==='playing';
+    this.stopSources();
+    for (const pending of this.pending.values()) pending.reject(new Error('Sound model changed'));
+    this.pending.clear(); this.cache.clear(); this.peaks.clear(); this.emit('peaks');
+    this.worker.postMessage({type:'model',model});
+    if (playing) this.start();
   }
   setQueue(items, index = 0, autoplay = true) {
     this.queue = [...items]; this.index = index;
@@ -25,7 +65,7 @@ export class Player extends EventTarget {
   async load(autoplay = true) {
     const item = this.queue[this.index]; if (!item) return;
     const gen = ++this.generation;
-    this.abort?.abort(); this.worker?.terminate(); this.stopSources();
+    this.abort?.abort(); this.worker?.terminate(); this.worker=null; this.workerReady=false; this.stopSources();
     for (const p of this.pending.values()) p.reject(new Error('Track changed'));
     this.pending.clear(); this.cache.clear(); this.peaks.clear();
     this.current = item; this.moduleInfo = null; this.position = 0; this.duration = 0; this.wantPlay = autoplay;
@@ -45,9 +85,12 @@ export class Player extends EventTarget {
       } catch { /* Playback reports unsupported files through the worker. */ }
       this.setState('loading', 'Preparing module…');
       const worker = this.worker = new Worker(new URL('./render-worker.js', import.meta.url), {type:'module'});
+      const initModel=this.model;
       worker.onmessage = ({data: message}) => {
         if (gen !== this.generation) return;
         if (message.type === 'ready') {
+          this.workerReady=true;
+          if (this.model!==initModel) worker.postMessage({type:'model',model:this.model});
           this.duration = message.timeline.duration; this.totalFrames = message.timeline.frames;
           this.emit('time');
           if (this.wantPlay) this.start(); else this.setState('paused');
@@ -62,11 +105,11 @@ export class Player extends EventTarget {
         } else if (message.type === 'error') {
           const pending = this.pending.get(message.id);
           if (pending) { this.pending.delete(message.id); pending.reject(new Error(message.message)); }
-          else this.setState('error', message.message);
+          else if (message.id === undefined) this.setState('error', message.message);
         }
       };
       worker.onerror = () => { if (gen === this.generation) this.setState('error', 'Replay worker failed to start.'); };
-      worker.postMessage({type:'init', rate:ac.sampleRate, module:data}, [data]);
+      worker.postMessage({type:'init', rate:ac.sampleRate, model:initModel, module:data}, [data]);
     } catch (error) { if (gen === this.generation && error.name !== 'AbortError') this.setState('error', error.message || 'Modland download failed.'); }
   }
   addPeaks(start, chunk) {
@@ -121,7 +164,7 @@ export class Player extends EventTarget {
         if (count <= 0) break;
         const buffer = this.audio.createBuffer(2, count, rate);
         buffer.copyToChannel(chunk.left.subarray(offset), 0); buffer.copyToChannel(chunk.right.subarray(offset), 1);
-        const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.audio.destination);
+        const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.mixInput);
         source.onended = () => this.sources.delete(source);
         this.sources.add(source); source.start(this.nextTime);
         this.nextTime += count / rate; this.nextFrame += count;

@@ -10,9 +10,9 @@ const url=process.env.SHALLOWMOD_LIVE_URL||'https://mod.extend.fi/';
 const override=process.env.SHALLOWMOD_LIVE_CONFIG_OVERRIDE==='1' ? readFileSync(path.resolve(__dirname,'../js/sync-config.js'),'utf8') : null;
 const a='Protracker/4-Mat/06-11-90 crosswind.mod', b='Protracker/4-Mat/1978.mod';
 async function main(){
- const browser=await chromium.launch({executablePath:browserPath,headless:true});let first,second,created=false;const requests=[],failures=[],errors=[];
+ const browser=await chromium.launch({executablePath:browserPath,headless:process.env.SHALLOWMOD_LIVE_HEADFUL!=='1'});let first,second,created=false;const requests=[],failures=[],errors=[];
  async function device(seed){
-  const context=await browser.newContext({viewport:{width:390,height:844}});
+  const context=await browser.newContext({viewport:{width:1280,height:800}});
   if(override)await context.route('**/js/sync-config.js',r=>r.fulfill({status:200,contentType:'text/javascript',body:override}));
   const page=await context.newPage();
   page.on('pageerror',e=>errors.push(e.message));

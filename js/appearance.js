@@ -1,8 +1,8 @@
 const STORAGE_KEY = "shallowmod.appearance";
-export const DEFAULT_HUE = 248;
+export const DEFAULT_HUE = 24;
 const validHue = (hue) => Number.isInteger(hue) && hue >= 0 && hue <= 360;
 
-// Keep the original lavender's brightness and saturation as the hue changes.
+// Keep the accent's brightness and saturation as the hue changes.
 export function accentRgb(hue) {
   const sector = (validHue(hue) ? hue : DEFAULT_HUE) / 60;
   const secondary = 99 * (1 - Math.abs(sector % 2 - 1));
@@ -18,7 +18,7 @@ export class AppearanceSettings extends EventTarget {
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     } catch {
-      // Unreadable or blocked storage: start with lavender.
+      // Unreadable or blocked storage: start with the default hue.
     }
     this.hue = validHue(saved?.accentHue) ? saved.accentHue : DEFAULT_HUE;
   }
