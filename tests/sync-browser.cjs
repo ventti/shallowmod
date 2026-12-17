@@ -15,20 +15,26 @@ async function main(){
  const watch=p=>p.on('pageerror',e=>errors.push(e.message));
  try {
   const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});watch(page);let google=0;
+  await page.route('**/js/sync-config.js',r=>r.fulfill({status:200,contentType:'text/javascript',body:'export const FIREBASE={};'}));
   page.on('request',r=>{if(/firestore|firebaseappcheck|recaptcha/.test(new URL(r.url()).hostname))google++;});
   await page.addInitScript(({a})=>{localStorage.setItem('shallowmod.favorites',JSON.stringify([a]));localStorage.setItem('shallowmod.playlists',JSON.stringify([{id:'one',name:'My list',items:[a]}]));localStorage.setItem('shallowmod.plays',JSON.stringify({[a]:3}));},{a});
   await page.goto(url);await page.waitForSelector('.home .chips');
   await page.click('ion-tab-button[tab=settings]');assert(await page.locator('[data-settings="Playlist cloud sync"].unconfigured').isVisible());
   await page.click('[data-settings="Help"]');await page.click('[data-settings="Help/search"]');assert.match(await page.locator('#view').innerText(),/module title, composer/);await page.click('#back');await page.click('#back');
   await page.click('[data-settings="About"]');assert.match(await page.locator('#view').innerText(),/Modland/);await page.click('#back');
-  await page.click('[data-settings="Privacy"]');await page.waitForFunction(()=>document.querySelector('#view article')?.textContent.includes('Online services'));assert.match(await page.locator('#view').innerText(),/not configured/);await page.click('#back');
-  await page.click('[data-settings="Playlist cloud sync"]');assert((await page.locator('#sync-sheet ion-item[disabled]').count())>=2);assert.match(await page.locator('#sync-sheet').innerText(),/separate ShallowMOD Firebase/);
+  await page.click('[data-settings="Privacy"]');await page.waitForFunction(()=>document.querySelector('#view article')?.textContent.includes('Online services'));assert.match(await page.locator('#view').innerText(),/Finland/);await page.click('#back');
+  await page.click('[data-settings="Playlist cloud sync"]');assert((await page.locator('#sync-sheet ion-item[disabled]').count())>=2);assert.match(await page.locator('#sync-sheet').innerText(),/not configured for this build/);
   const download=page.waitForEvent('download');await page.click('#sync-export');const exported=JSON.parse(readFileSync(await (await download).path(),'utf8'));
   assert.equal(exported.format,'shallowmod-user-data');assert(!('passkey' in exported.data));assert.equal(exported.data.playlists.find(p=>p.favorites).items[0].path,a);
   const incoming={format:'shallowmod-user-data',version:1,data:{playlists:[{id:'two',name:'Imported',items:[{path:b,song:1}]},{id:'favorites',favorites:true,name:'Favorites',items:[{path:b,song:1}]}],plays:{[a+'#1']:[5,1]},recent:[],playedLists:[]}};
   await page.setInputFiles('#user-data-input',{name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(incoming))});await page.getByText('Import',{exact:true}).click();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('shallowmod.playlists')||'[]').length===2);assert.deepEqual(new Set(await page.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.favorites')))),new Set([a,b]));assert.equal(await page.evaluate(a=>JSON.parse(localStorage.getItem('shallowmod.plays'))[a],a),5);
   assert.equal(google,0);await page.close();
+  const configured=await browser.newPage({viewport:{width:390,height:844}});watch(configured);let cloudRequests=0;
+  configured.on('request',r=>{if(/firestore|firebaseappcheck|recaptcha/.test(new URL(r.url()).hostname))cloudRequests++;});
+  await configured.goto(url);await configured.waitForSelector('.home .chips');await configured.click('ion-tab-button[tab=settings]');
+  assert.equal(await configured.locator('[data-settings="Playlist cloud sync"].unconfigured').count(),0);
+  await configured.click('[data-settings="Playlist cloud sync"]');assert(await configured.locator('#sync-on').isVisible());assert.equal(cloudRequests,0);await configured.close();
 
   // Stand-in honors Firestore's document preconditions; no cloud project is contacted.
   const docs=new Map(), requests=[];let rev=0;

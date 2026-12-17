@@ -59,7 +59,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: production
-      url: https://shallowmod.web.app
+      url: https://mod.extend.fi
     steps:
       - uses: actions/checkout@v4
       - name: Skip builds superseded by a newer main
@@ -85,11 +85,25 @@ jobs:
       - run: npm install --global firebase-tools@15.31.0 --no-audit --no-fund
         if: steps.current.outputs.deploy == 'true'
       - name: Authenticate to Google Cloud
+        id: gcp
         if: steps.current.outputs.deploy == 'true'
         uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - name: Compile and release Firestore rules
+        id: rules
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          test -n "$FIREBASE_PROJECT_ID" || { echo 'Set the FIREBASE_PROJECT_ID repository variable.' >&2; exit 1; }
+          python3 tools/deploy_rules.py --project "$FIREBASE_PROJECT_ID"
+      - name: Wait for changed rules to propagate
+        if: steps.current.outputs.deploy == 'true' && steps.rules.outputs.changed == 'true'
+        run: sleep 60
       - name: Deploy Firebase Hosting only
         if: steps.current.outputs.deploy == 'true'
         env:

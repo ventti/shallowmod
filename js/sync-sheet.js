@@ -106,7 +106,7 @@ export class SyncSheet {
         <ion-list inset>${unavailableJoins}</ion-list>
         <ion-list inset><ion-item disabled id="sync-on" lines="none"><ion-icon slot="start" name="add-circle-outline" color="medium"></ion-icon><ion-label color="medium">Create New Sync Key</ion-label></ion-item></ion-list>
         <p class="sound-note">Create a new key only on your first device. Your other devices use its key.</p>
-        <p class="sound-note">Cloud sync is unavailable until a separate ShallowMOD Firebase project is configured. Your data stays in this browser.</p>
+        <p class="sound-note">Cloud sync is not configured for this build. Your data stays in this browser.</p>
         <ion-list inset>${dataItems}</ion-list>${intro}`;
       return;
     }
