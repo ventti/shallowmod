@@ -8,7 +8,8 @@
     "test:sync-browser": "node tests/sync-browser.cjs",
     "test:firestore": "bash tests/firestore-emulator.sh",
     "test:info-browser": "node tests/info-browser.cjs",
-    "test:live-sync": "node tests/live-sync.cjs"
+    "test:live-sync": "node tests/live-sync.cjs",
+    "test:browse-browser": "node tests/browse-browser.cjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

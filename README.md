@@ -1,6 +1,6 @@
 # ShallowMOD
 
-A static, local-first Amiga module player, adapted from ShallowSID's Ionic interface. Search or browse Modland's Protracker composer folders, play a module, keep a queue, favorite tracks, create playlists, and share individual track links. Home follows ShallowSID with composer chips, listening-history shelves, and automatically assembled composer mixes. Playlists and favorites stay in this browser; there are no accounts or cloud services.
+A static, local-first Amiga module player, adapted from ShallowSID's Ionic interface. Search or browse Modland's Protracker composer folders, play a module, keep a queue, favorite tracks, create playlists, and share individual track links. Home follows ShallowSID with composer chips, listening-history shelves, and automatically assembled composer mixes. Playlists and favorites stay in this browser by default; optional encrypted sync needs no account.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ The builder reads `allmods.txt`, retains `.mod` paths below `Protracker/` and th
 
 ## Using the player
 
-Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse starts at Modland's Protracker composer folders. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
+Tap a result to play it and queue its list. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse groups Modland's Protracker composer folders by first letter (0–9 & other, A–Z); the groups are made by ShallowMOD and do not change archive paths. Nested folders remain available. The mini-player opens Now Playing on phones; on desktop it is a side panel. Settings includes ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. The retry button appears when an archive download or replay fails.
 
 Song info shows the MOD's embedded title, used patterns, positions and sample slots through the last named or non-empty entry, including sample volume, length and loop markers. Sample names can also contain credits or messages. The composer is derived from the Modland folder. The catalogue provides file paths and sizes, not release dates. When the module is not already playing, the view requests just its 1,084-byte header using HTTP Range, stopping the response after the header if the server ignores Range. The parsed information stays in memory only. Unsupported or unavailable modules show an error and retry action.
 
@@ -55,6 +55,7 @@ The target is classic four-channel, 31-instrument ProTracker MODs with `M.K.`, `
 npm ci                     # browser tests only; the app itself has no build step
 npm test                   # parser, MOD validation, timeline, actual WASM
 npm run test:browser       # Chrome/Chromium, Modland access and curl required
+npm run test:browse-browser # Browse groups, navigation and real archive paths
 npm run test:info-browser  # Song-info interactions with a simulated archive
 npm run test:sync-browser  # Settings, backups and simulated Firestore
 npm run test:firestore     # local Firestore emulator, Firebase CLI and Java required

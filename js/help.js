@@ -3,7 +3,7 @@ export const HELP = [
   {id:'search',title:'Search',icon:'search-outline',html:`
     <p>Search for a module title, composer or folder name.</p>
     <h2>Titles and composers</h2><p>Combine words to narrow the results, for example <code>4-mat crosswind</code>. Search ignores capitals and accents. Use the sort button to sort by name or folder.</p>
-    <h2>Tips</h2><p>Open the search results’ More menu to save matches as a new playlist. Browse opens the Modland Protracker folders.</p>`},
+    <h2>Tips</h2><p>Open the search results’ More menu to save matches as a new playlist. Browse groups Modland’s Protracker composer folders by first letter; nested archive folders are kept intact.</p>`},
   {id:'sync',title:'Sync',icon:'cloud-outline',html:`
     <p>Playlist cloud sync keeps playlists, favorites, appearance and play history across devices. Create a sync key on the first device, then enter it or scan its QR code on your other devices. You can also import or export local user data in <a href="#/settings/sync">Playlist cloud sync</a>.</p>
     <h2>Connect another device</h2><ol><li>On your first device, choose <strong>Create New Sync Key</strong>.</li><li>On the other device, scan its QR code or choose <strong>Enter Sync Key</strong>.</li></ol><p>Use the same key on every device. Existing data is merged when you join.</p>
