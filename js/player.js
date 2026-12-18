@@ -123,7 +123,10 @@ export class Player extends EventTarget {
     }
     this.emit('peaks');
   }
-  continuous() { return this.repeat === 'one' && this.timeline?.reason === 'repeat'; }
+  continuous() {
+    // Repeating a one-item queue must not re-download or restart its natural loop.
+    return (this.repeat === 'one' || (this.repeat === 'all' && this.queue.length === 1)) && this.timeline?.reason === 'repeat';
+  }
   endFrame() { return Math.ceil(this.streamEnd * this.audio.sampleRate); }
   displayPosition(position) {
     if (this.timeline?.reason !== 'repeat' || position < this.duration) return Math.min(position, this.duration);
@@ -224,21 +227,29 @@ export class Player extends EventTarget {
     this.load(true);
   }
   previous() { if (this.position > 3) this.seek(0); else if (this.queue.length) { this.index = (this.index + this.queue.length - 1) % this.queue.length; this.load(true); } }
-  ended() { if (this.repeat === 'one') { this.position = this.streamPosition = 0; this.streamEnd = this.duration; this.start(); } else this.next(false); }
+  ended() {
+    if (this.repeat === 'one' || (this.repeat === 'all' && this.queue.length === 1)) {
+      // An explicit tracker stop restarts from the loaded module, not the network.
+      this.position = this.streamPosition = 0; this.streamEnd = this.duration; this.start();
+    } else this.next(false);
+  }
   setRepeat() {
-    const wasContinuous = this.continuous();
-    if (this.state === 'playing') this.tick();
-    const modes = ['off','all','one']; this.repeat = modes[(modes.indexOf(this.repeat)+1)%3];
-    localStorage.setItem('shallowmod.repeat',this.repeat); this.emit('queue');
-    if (wasContinuous !== this.continuous()) {
-      // Discard audio booked under the old end policy. Preserve the actual
-      // replay position through the next boundary when repeat is turned off.
-      if (wasContinuous && this.streamPosition >= this.duration) this.streamEnd = this.streamPosition + this.duration - this.position;
-      else if (!wasContinuous && this.streamPosition < this.duration) this.streamEnd = this.duration;
-      const playing = this.state === 'playing';
-      this.stopSources();
-      if (playing) this.start();
+    const wasContinuous = this.continuous(), playing = this.state === 'playing';
+    if (playing) {
+      // Capture the clock without ending the track under the old repeat mode.
+      this.streamPosition = this.anchorPosition + Math.max(0, this.audio.currentTime - this.anchorTime);
+      this.position = this.displayPosition(this.streamPosition);
     }
+    const modes = ['off','all','one']; this.repeat = modes[(modes.indexOf(this.repeat)+1)%3];
+    const continuous = this.continuous();
+    if (wasContinuous && !continuous && this.streamPosition >= this.duration) this.streamEnd = this.streamPosition + this.duration - this.position;
+    else if (!wasContinuous && continuous && this.streamPosition < this.duration) this.streamEnd = this.duration;
+    localStorage.setItem('shallowmod.repeat',this.repeat); this.emit('queue');
+    if (wasContinuous !== continuous) {
+      // Discard audio booked under the old end policy while preserving replay position.
+      this.stopSources();
+      if (playing) { this.start(); this.emit('time'); }
+    } else if (playing) this.tick();
   }
   setShuffle() { this.shuffle = !this.shuffle; localStorage.setItem('shallowmod.shuffle',this.shuffle); this.emit('queue'); }
 }
