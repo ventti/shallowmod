@@ -35,6 +35,7 @@ jobs:
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000
       - run: npm run test:browser
+      - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
       - run: npm run test:sound-browser

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,6 +66,17 @@ class SiteBuildTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             site.build_site(self.root, self.output, self.index)
         self.assertTrue((self.output / 'old').exists())
+
+    def test_service_worker_shell_matches_published_public_assets(self):
+        root = Path(__file__).resolve().parent.parent
+        worker = (root / 'service-worker.js').read_text()
+        shell = json.loads('[' + re.search(r'const SHELL = \[([\s\S]*?)\];', worker).group(1).rstrip().rstrip(',') + ']')
+        expected = {'./' if name == 'index.html' else './' + name for name in site.FILES if name != 'service-worker.js'}
+        expected.add('./data/index.json')
+        for directory, extension in site.DIRECTORIES.items():
+            expected.update('./' + file.relative_to(root).as_posix() for file in (root / directory).glob('*' + extension) if not file.name.startswith('.'))
+        self.assertEqual(len(shell), len(set(shell)))
+        self.assertEqual(set(shell), expected)
 
     def test_firebase_configuration_deploys_hosting_only(self):
         config = json.loads(Path('firebase.json').read_text())

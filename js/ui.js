@@ -50,3 +50,11 @@ export function confirmDialog(header, message, confirm = "Delete", { cancel = "C
     alert.addEventListener("didDismiss", () => resolve(ok));
   });
 }
+
+// Simple instructions for platforms without a native installation prompt.
+export function infoDialog(header, message) {
+  return new Promise((resolve) => {
+    const alert = present("ion-alert", { header, message: message.replace(/\n/g, "<br>"), buttons: ["OK"] });
+    alert.addEventListener("didDismiss", resolve, { once: true });
+  });
+}

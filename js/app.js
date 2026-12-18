@@ -15,6 +15,7 @@ import { SyncSheet } from './sync-sheet.js';
 import { SearchHistory } from './search-history.js';
 import { toBundle, parseBundle, mergeImport, fileName as dataFileName } from './user-data.js';
 import { confirmDialog } from './ui.js';
+import { Install, registerServiceWorker } from './install.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -54,6 +55,20 @@ const syncSheet=new SyncSheet(sync,{onOpen:()=>navigate('settings',{settingsPage
 sync.addEventListener('applied',()=>{render();refreshPlayer();});
 sync.addEventListener('status',()=>{const icon=$('view').querySelector('[data-settings="Playlist cloud sync"] ion-icon');if(icon)icon.name=!sync.enabled?'cloud-outline':sync.status==='error'?'cloud-offline-outline':'cloud-done-outline';});
 window.shallowmod.sync=sync;
+const install=new Install();
+const INSTALL_HIDDEN_KEY='shallowmod.installHidden', INSTALL_HIDE_MS=30*86400000;
+let installHiddenForSession=false;
+function installCard() {
+  let hidden=installHiddenForSession;
+  try { hidden ||= Date.now()-Number(localStorage.getItem(INSTALL_HIDDEN_KEY))<INSTALL_HIDE_MS; } catch {}
+  return !install.available||hidden?'':`<ion-list inset class="install-card"><ion-item button detail="false" lines="none" data-install>
+    <img slot="start" class="thumb" src="icons/icon-192.png" alt=""><ion-label class="ion-text-wrap"><h2>Install ShallowMOD</h2><p>Opens as an app from your home screen</p></ion-label>
+    <ion-button slot="end" fill="clear" color="medium" data-install-hide aria-label="Hide install suggestion"><ion-icon slot="icon-only" name="close"></ion-icon></ion-button></ion-item></ion-list>`;
+}
+function showInstall() { $('install-app-wrap').hidden=!install.available; }
+install.addEventListener('change',()=>{showInstall();if(loaded&&(view==='home'||(view==='settings'&&!settingsPage)))render();});
+$('install-app').addEventListener('click',e=>{e.preventDefault();install.install();});
+showInstall();registerServiceWorker();
 preventDoubleTapZoom(document);
 const desktop = matchMedia('(min-width: 992px)');
 function placePlayer() { if(desktop.matches)$('np-modal').dismiss?.(); (desktop.matches ? $('side-panel') : $('np-host')).appendChild($('np')); document.body.classList.toggle('has-side-panel',desktop.matches); drawWave(); }
@@ -155,7 +170,7 @@ function render() {
     for(const [path,count] of Object.entries(plays)){const name=itemFor(path)?.author;if(name)authors.set(name,(authors.get(name)||0)+count);}
     const names=[...authors].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name])=>name);
     const chips=items=>`<div class="chips">${items.map(name=>`<ion-chip data-composer-chip="${esc(name)}">${esc(name)}</ion-chip>`).join('')}</div>`;
-    $('view').innerHTML=`<section class="home"><h2 class="section-title">Composers</h2>${chips(suggestions)}${names.length?`<h2 class="section-title">Your favorite composers</h2>${chips(names)}`:''}${cards.length?`<h2 class="section-title">Jump back in</h2>${shelf(cards)}`:''}<h2 class="section-title">Mixes for you</h2>${shelf(mixes)}</section>`;
+    $('view').innerHTML=`<section class="home">${installCard()}<h2 class="section-title">Composers</h2>${chips(suggestions)}${names.length?`<h2 class="section-title">Your favorite composers</h2>${chips(names)}`:''}${cards.length?`<h2 class="section-title">Jump back in</h2>${shelf(cards)}`:''}<h2 class="section-title">Mixes for you</h2>${shelf(mixes)}</section>`;
     $('view')._shelves=[cards,mixes];
     // Both shelves use their own indices.
     $('view').querySelectorAll('.shelf').forEach((el,i)=>el.dataset.shelfGroup=cards.length?String(i):'1');
@@ -220,7 +235,7 @@ function render() {
     else if(settingsPage==='Privacy') {
       $('view').innerHTML='<div class="settings-container sound-content"><article class="help-content"><div class="empty"><ion-spinner></ion-spinner></div></article></div>';
       const article=$('view').querySelector('article'); fetch('privacy.html').then(r=>{if(!r.ok)throw Error();return r.text();}).then(html=>{const main=new DOMParser().parseFromString(html,'text/html').querySelector('main');main.querySelector('h1')?.remove();main.querySelector('a[href="./"]')?.parentElement.remove();if(article.isConnected)article.innerHTML=main.innerHTML;}).catch(()=>{if(article.isConnected)article.textContent='Could not load Privacy. Please try again.';});
-    } else $('view').innerHTML=`<div class="settings-container sound-content"><ion-list inset class="settings-menu">
+    } else $('view').innerHTML=`<div class="settings-container sound-content">${install.available?`<ion-list inset class="settings-menu"><ion-item button detail="false" id="install-open" lines="none"><ion-icon slot="start" name="download-outline" color="primary"></ion-icon><ion-label color="primary">Install App</ion-label></ion-item></ion-list>`:''}<ion-list inset class="settings-menu">
       <ion-item button detail="true" data-settings="Playlist cloud sync" lines="full" ${sync.configured?'':'class="unconfigured"'}><ion-icon slot="start" name="${!sync.enabled?'cloud-outline':sync.status==='error'?'cloud-offline-outline':'cloud-done-outline'}"></ion-icon><ion-label>Playlist cloud sync${sync.configured?'':'<p>Not configured</p>'}</ion-label></ion-item>
       <ion-item button detail="true" data-settings="Sound" lines="full"><ion-icon slot="start" name="volume-high-outline"></ion-icon><ion-label>Sound</ion-label></ion-item>
       <ion-item button detail="true" data-settings="Appearance" lines="none"><ion-icon slot="start" name="color-palette-outline"></ion-icon><ion-label>Appearance</ion-label></ion-item></ion-list>
@@ -255,6 +270,8 @@ function playlistMenu() {
 function markPlaylistPlayed() {if(view==='playlists'&&playlistId&&playlistId!=='favorites'){recentPlaylists=[playlistId,...recentPlaylists.filter(x=>x!==playlistId)].slice(0,10);save('recentPlaylists',recentPlaylists);}}
 function playList(shuffled=false) {if(!list.length)return;markPlaylistPlayed();player.setQueue(shuffled?shuffle(list):list,0);}
 $('view').addEventListener('click',e=>{
+  if(e.target.closest('[data-install-hide]')){e.stopPropagation();installHiddenForSession=true;try{localStorage.setItem(INSTALL_HIDDEN_KEY,String(Date.now()));}catch{}e.target.closest('.install-card').remove();return;}
+  if(e.target.closest('[data-install],#install-open')){install.install();return;}
   const link=e.target.closest('a[href="#/settings/sync"]'); if(link){e.preventDefault();navigate('settings',{settingsPage:'Playlist cloud sync'});return;}
   const el=e.target.closest('[data-info-retry],[data-menu],[data-track],[data-track-play],[data-track-folder],[data-track-share],[data-track-author],[data-folder-index],[data-favorites],[data-playlist],[data-create],[data-play-all],[data-shuffle-all],[data-save-list],[data-shelf],[data-composer-chip],[data-composer-folder],[data-sort],[data-search-menu],[data-settings]');if(!el)return;
   if(el.hasAttribute('data-info-retry')){loadTrackInfo(trackItem,true);render();}

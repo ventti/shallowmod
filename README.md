@@ -9,7 +9,7 @@ python3 -m http.server 8000
 # Open http://localhost:8000/
 ```
 
-Serve the directory over HTTP(S); ES modules and workers do not work reliably from `file://`. Ionic is loaded from jsDelivr. An internet connection is needed for Ionic and Modland downloads. The included `data/index.json` contains metadata only, not songs.
+Serve the directory over HTTP(S); ES modules and workers do not work reliably from `file://`. Ionic is loaded from jsDelivr. An internet connection is needed for initial setup and Modland downloads. The included `data/index.json` contains metadata only, not songs.
 
 To regenerate that index from Modland's current `allmods.zip`:
 
@@ -30,6 +30,12 @@ Song info shows the MOD's embedded title, used patterns, positions and sample sl
 Keyboard: **Space** play/pause, **Shift+Left/Right** previous/next, **F** favorite; when the waveform is focused, **Left/Right** seek five seconds and **Home/End** seek to the ends. Track links open ready to play; browsers require a user gesture before starting audio.
 
 Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, playback mode, and sound settings use local storage; clearing site data removes them. Cloud sync is optional and off by default; live playlist links, curation, local module-file playback, and SID-specific controls are not included.
+
+## Install as an app
+
+On supported desktop and Android browsers, use **Install ShallowMOD** on Home or **Install App** in Settings (or the browser's own install menu). On iPhone and iPad, use the install suggestion for instructions, then choose **Share → Add to Home Screen**. The suggestion can be dismissed for 30 days; the Settings action remains available. An installed app opens in its own window. Availability depends on the browser; the localhost development server intentionally does not register the service worker.
+
+The service worker stores the public app shell and catalogue, and caches versioned interface libraries as they are used. Visit again online and open the views you need to make their lazy-loaded library components available when the connection is flaky. An internet connection is still required to download and play modules and to sync; MOD bytes, cloud sync requests, App Check traffic and private data are never saved in the service-worker cache. App assets are requested from the network first and fall back to the saved copy when offline; updates normally arrive on the next online visit. Clear site data to remove the cache. When editing the service worker or its shell list, bump its cache version. The browser test checks that the shell list matches the built files.
 
 ## Settings, backups and cloud sync
 
@@ -55,6 +61,7 @@ The target is classic four-channel, 31-instrument ProTracker MODs with `M.K.`, `
 npm ci                     # browser tests only; the app itself has no build step
 npm test                   # parser, MOD validation, timeline, actual WASM
 npm run test:browser       # Chrome/Chromium, Modland access and curl required
+npm run test:pwa-browser   # install prompts, offline shell and cache boundaries
 npm run test:browse-browser # Browse groups, navigation and real archive paths
 npm run test:info-browser  # Song-info interactions with a simulated archive
 npm run test:sound-browser # Sound controls and Web Audio playback with a simulated archive
