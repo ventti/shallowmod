@@ -6,10 +6,10 @@ import "./pixelavatar.js";   // sets self.PixelAvatar, for its seeded random num
 
 // The app accents, each with a darker one for the critter's details.
 const ACCENTS = [
-  ["#ffc49c", "#b87965"], ["#5ee0c0", "#2f9c85"], ["#ff8fb1", "#c75d82"],
-  ["#ffd166", "#c79a2e"], ["#7dd3fc", "#3f8fb8"], ["#b8e986", "#7aa84f"],
+  ["#a99cff", "#6559b7"], ["#5ee0c0", "#2f9c85"], ["#ec81d1", "#b1248f"],
+  ["#b8e986", "#73a82c"], ["#7dd3fc", "#168bbb"], ["#8ea5ff", "#465cc9"],
 ];
-const SURFACE = "#292227";   // --app-surface: the base the tint goes into; plain for no known composer
+const SURFACE = "#263443";   // --app-surface: the base the tint goes into; plain for no known composer
 // How much of the accent goes into it at each end of the tile's gradient: a
 // gentle diagonal from lighter (top left) to darker, like the app's cards, in
 // one hue, so a row of covers stays calm and the bright sprite stands out.

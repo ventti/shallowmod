@@ -10,7 +10,7 @@ import "./pixelavatar.js";   // sets self.PixelAvatar
 import { creditTint } from "./composer-colors.js";
 
 // The app accents, as on the composer critters (avatars.js); the seed picks one.
-const COLORS = ["#ffc49c", "#5ee0c0", "#ff8fb1", "#ffd166", "#7dd3fc", "#b8e986"];
+const COLORS = ["#a99cff", "#5ee0c0", "#ec81d1", "#b8e986", "#7dd3fc", "#8ea5ff"];
 const OPTIONS = {
   cols: 8, rows: 8, mirror: "x", symmetry: "full", colors: 1, density: 0.5, pixelAspect: 1,
   size: 44,   // .thumb; CSS scales it to the other cover sizes

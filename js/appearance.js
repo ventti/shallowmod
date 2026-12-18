@@ -1,5 +1,5 @@
 const STORAGE_KEY = "shallowmod.appearance";
-export const DEFAULT_HUE = 24;
+export const DEFAULT_HUE = 248;
 const validHue = (hue) => Number.isInteger(hue) && hue >= 0 && hue <= 360;
 
 // Keep the accent's brightness and saturation as the hue changes.

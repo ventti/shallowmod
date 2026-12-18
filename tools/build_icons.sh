@@ -16,7 +16,7 @@ for i, color in enumerate(colors):
     stops += [f'<stop offset="{i/len(colors):.6f}" stop-color="{color}"/>',
               f'<stop offset="{(i+1)/len(colors):.6f}" stop-color="{color}"/>']
 inner = f'''<defs><linearGradient id="rainbow" x1="0.17" y1="0.17" x2="0.83" y2="0.83">{''.join(stops)}</linearGradient><clipPath id="mark">{path}</clipPath></defs>
-<rect width="512" height="512" fill="#292227"{{radius}}/>
+<rect width="512" height="512" fill="#263443"{{radius}}/>
 <svg x="78" y="78" width="356" height="356" viewBox="48 54 928 928"><rect x="48" y="54" width="928" height="928" fill="url(#rainbow)" clip-path="url(#mark)"/></svg>'''
 for filename, radius in (('icons/app-icon.svg', ''), ('favicon.svg', ' rx="112"')):
     Path(filename).write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">\n'+inner.replace('{radius}', radius)+'\n</svg>\n')

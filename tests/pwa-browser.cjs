@@ -6,6 +6,7 @@ const path=require('node:path'),http=require('node:http'),assert=require('node:a
 const executable=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
 if(!executable)throw Error('Set CHROME_PATH to a Chrome or Chromium executable.');
 const root=path.resolve(process.env.SHALLOWMOD_WEB_ROOT||path.join(__dirname,'..'));
+const cacheName=require('node:fs').readFileSync(path.join(root,'service-worker.js'),'utf8').match(/const CACHE = "([^"]+)";/)[1];
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.wasm':'application/wasm'};
 let workerVersion=1, requests=[];
 const server=http.createServer((req,res)=>{
@@ -14,10 +15,10 @@ const server=http.createServer((req,res)=>{
   const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)));
   if(!file.startsWith(root+path.sep))return res.writeHead(403).end();
   res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');
-  if(url.pathname==='/service-worker.js'&&workerVersion>1){const source=require('node:fs').readFileSync(file,'utf8').replace('const CACHE = "shallowmod-v1";',`const CACHE = "shallowmod-v${workerVersion}";`);return res.end(source);}
+  if(url.pathname==='/service-worker.js'&&workerVersion>1){const source=require('node:fs').readFileSync(file,'utf8').replace(`const CACHE = "${cacheName}";`,`const CACHE = "${cacheName}-test-update";`);return res.end(source);}
   const input=createReadStream(file);input.on('error',()=>{if(!res.headersSent)res.writeHead(404);res.end();});input.pipe(res);
 });
-const cached=page=>page.evaluate(async()=>{const c=await caches.open('shallowmod-v1');return (await c.keys()).map(r=>r.url);});
+const cached=page=>page.evaluate(async name=>{const c=await caches.open(name);return (await c.keys()).map(r=>r.url);},cacheName);
 async function main(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
  const browser=await chromium.launch({executablePath:executable,headless:true});
@@ -76,7 +77,7 @@ async function main(){
   await context.setOffline(false);await page.goto(url);await page.waitForSelector('.home');
   // Update activates the new version and deletes only this app's old cache.
   workerVersion=2;await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
-  await page.waitForFunction(async()=>{const names=await caches.keys();return names.includes('shallowmod-v2')&&!names.includes('shallowmod-v1');},{},{timeout:30000});
+  await page.waitForFunction(async name=>{const names=await caches.keys();return names.includes(name+'-test-update')&&!names.includes(name);},cacheName,{timeout:30000});
   assert((await page.evaluate(()=>caches.keys())).includes('another-app'));
   assert.deepEqual(errors,[]);
   await context.close();
