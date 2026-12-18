@@ -4,7 +4,7 @@ const {existsSync,createReadStream,readFileSync}=require('node:fs');
 const path=require('node:path'), http=require('node:http'), assert=require('node:assert/strict');
 const browserPath=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
 if(!browserPath)throw Error('Set CHROME_PATH to a Chrome or Chromium executable.');
-const root=path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..')), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.wasm':'application/wasm'};
+const root=path.resolve(process.env.SHALLOWMOD_WEB_ROOT || path.resolve(__dirname,'..')), types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.wasm':'application/wasm'};
 const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname), file=path.resolve(root,'.'+(name==='/'?'/index.html':name));if(!file.startsWith(root+path.sep))return res.writeHead(403).end();res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');const input=createReadStream(file);input.on('error',()=>{if(!res.headersSent)res.writeHead(404);res.end();});input.pipe(res);});
 const a='Protracker/4-Mat/06-11-90 crosswind.mod', b='Protracker/4-Mat/1978.mod';
 const emulator=process.env.SHALLOWMOD_EMULATOR || '';
@@ -21,7 +21,7 @@ async function main(){
   await page.goto(url);await page.waitForSelector('.home .chips');
   await page.click('ion-tab-button[tab=settings]');assert(await page.locator('[data-settings="Playlist cloud sync"].unconfigured').isVisible());
   await page.click('[data-settings="Help"]');await page.click('[data-settings="Help/search"]');assert.match(await page.locator('#view').innerText(),/module title, composer/);await page.click('#back');await page.click('#back');
-  await page.click('[data-settings="About"]');assert.match(await page.locator('#view').innerText(),/Modland/);await page.click('#back');
+  await page.click('[data-settings="About"]');assert.match(await page.locator('#view').innerText(),/Modland/);const logo=page.locator('.notice-logo');assert.equal(await logo.getAttribute('src'),'icons/icon-192.png');await logo.evaluate(img=>img.decode());assert.equal(await logo.evaluate(img=>img.naturalWidth),192);await page.click('#back');
   await page.click('[data-settings="Privacy"]');await page.waitForFunction(()=>document.querySelector('#view article')?.textContent.includes('Online services'));assert.match(await page.locator('#view').innerText(),/Finland/);await page.click('#back');
   await page.click('[data-settings="Playlist cloud sync"]');assert((await page.locator('#sync-sheet ion-item[disabled]').count())>=2);assert.match(await page.locator('#sync-sheet').innerText(),/not configured for this build/);
   const download=page.waitForEvent('download');await page.click('#sync-export');const exported=JSON.parse(readFileSync(await (await download).path(),'utf8'));

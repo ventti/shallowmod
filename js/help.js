@@ -13,7 +13,7 @@ export const HELP = [
     <h2>Delete the server copy</h2><p><strong>Delete Synced Data</strong> deletes the current encrypted server copy, turns sync off and forgets the key on this device. Data stored on your devices stays.</p>`},
 ];
 export const ABOUT={id:'about',title:'About',html:`
-  <header class="ion-text-center"><img class="notice-logo" src="icons/shallowmod.svg" width="88" height="88" alt=""><h1 class="notice-title">ShallowMOD</h1><p class="muted">The easy Amiga music web player<br>Version <code>dev</code></p></header>
+  <header class="ion-text-center"><img class="notice-logo" src="icons/icon-192.png" width="88" height="88" alt=""><h1 class="notice-title">ShallowMOD</h1><p class="muted">The easy Amiga music web player<br>Version <code>dev</code></p></header>
   <h2>Ideology</h2><p>We deliberately keep your private playlists and listening history on your device. Optional encrypted sync keeps them in step across your devices without an account.</p>
   <h2>Music</h2><p>Modules come from <a href="https://modland.com/" target="_blank" rel="noopener">Modland</a> and its contributors. The index covers the Protracker folder; not every indexed file is a supported four-channel module.</p>
   <h2>Player engine</h2><p>Peter “Crayon” Hanning’s ProTracker 2.3A 68000 replay routine, running in <a href="https://github.com/andremichelle/protracker" target="_blank" rel="noopener">André Michelle’s ProTracker emulator</a> built for WebAssembly. The replay routine is public domain; the emulator is MIT licensed.</p>
