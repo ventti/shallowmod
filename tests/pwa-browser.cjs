@@ -1,6 +1,7 @@
 // Exercise the installed shell, platform prompts and offline/cache boundaries in Chromium.
 const {chromium}=require('playwright-core');
-const {existsSync,createReadStream}=require('node:fs');
+const {existsSync,createReadStream,mkdtempSync,rmSync}=require('node:fs');
+const os=require('node:os');
 const path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const executable=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
 if(!executable)throw Error('Set CHROME_PATH to a Chrome or Chromium executable.');
@@ -83,13 +84,39 @@ async function main(){
   const ios=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'});
   await ios.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{value:sessionStorage.getItem('standalone')==='yes',configurable:true});});
   const ip=await ios.newPage();await ip.goto(url);await ip.waitForSelector('.install-card');await ip.locator('[data-install]').click();
-  await ip.waitForSelector('ion-alert');assert.match(await ip.locator('ion-alert').innerText(),/Add to Home Screen/);await ip.locator('ion-alert button').click();
+  const alert=ip.locator('ion-alert.info-alert');await alert.waitFor();
+  const instructions=alert.locator('.alert-message');
+  assert.equal(await instructions.textContent(),"1. Tap the Share button in the toolbar.\n2. Choose Add to Home Screen.\n3. Tap Add.");
+  assert(!((await instructions.innerText()).includes('<br>')));
+  assert.equal(await instructions.evaluate(el=>getComputedStyle(el).whiteSpace),'pre-line');
+  assert.equal(await instructions.evaluate(el=>getComputedStyle(el).textAlign),'start');
+  await alert.getByText('Got it').click();
   await ip.locator('[data-install-hide]').click();await ip.click('ion-tab-button[tab="settings"]');assert(await ip.locator('#install-open').isVisible());
   await ip.evaluate(()=>sessionStorage.setItem('standalone','yes')); 
   await ip.reload();await ip.waitForSelector('.home');assert.equal(await ip.locator('.install-card').count(),0);
   await ip.click('ion-tab-button[tab="settings"]');assert.equal(await ip.locator('#install-open').count(),0);
   await ios.close();
-  console.log('PWA: manifest installability, Chromium and iOS offers, offline shell, private-data exclusions and worker updates passed.');
+  const iosChrome=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1'});
+  await iosChrome.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:false,configurable:true}));
+  const chromePhone=await iosChrome.newPage();await chromePhone.goto(url);await chromePhone.waitForSelector('.install-card');await chromePhone.locator('[data-install]').click();
+  const chromeSteps=chromePhone.locator('ion-alert.info-alert .alert-message');await chromeSteps.waitFor();
+  assert.equal(await chromeSteps.textContent(),"1. Tap Share in the browser's ⋯ menu.\n2. Choose Add to Home Screen.\n3. Tap Add.");
+  assert.equal(await chromeSteps.evaluate(el=>getComputedStyle(el).whiteSpace),'pre-line');await iosChrome.close();
+  // A real Chromium install event in a regular profile (not just a synthetic
+  // event in an incognito context). Headless Chrome may dismiss its native UI,
+  // but the call must reach the trusted event during the user's click.
+  const profile=mkdtempSync(path.join(os.tmpdir(),'shallowmod-install-'));
+  let normal;
+  try{
+    normal=await chromium.launchPersistentContext(profile,{executablePath:executable,headless:true,viewport:{width:1000,height:800}});
+    await normal.addInitScript(()=>{window.nativeInstall={events:0,calls:0,active:false};addEventListener('beforeinstallprompt',e=>{if(!e.isTrusted)return;window.nativeInstall.events++;const prompt=e.prompt.bind(e);e.prompt=()=>{window.nativeInstall.calls++;window.nativeInstall.active=navigator.userActivation.isActive;return prompt();};});});
+    const desktop=normal.pages()[0]||await normal.newPage();await desktop.goto(url);await desktop.waitForSelector('.home');
+    await desktop.evaluate(async()=>{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;});
+    await desktop.waitForSelector('.install-card',{timeout:30000});await desktop.locator('[data-install]').click();
+    await desktop.waitForFunction(()=>window.nativeInstall.calls===1);
+    assert((await desktop.evaluate(()=>nativeInstall.events))>0);assert(await desktop.evaluate(()=>nativeInstall.active),'Prompt requires a user gesture');
+  }finally{await normal?.close();rmSync(profile,{recursive:true,force:true});}
+  console.log('PWA: real Chromium prompt, manifest installability, iOS instructions, offline shell, private-data exclusions and worker updates passed.');
  }finally{await browser.close();server.closeAllConnections();server.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;server.closeAllConnections();server.close();});

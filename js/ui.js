@@ -51,10 +51,10 @@ export function confirmDialog(header, message, confirm = "Delete", { cancel = "C
   });
 }
 
-// Simple instructions for platforms without a native installation prompt.
-export function infoDialog(header, message) {
+// Plain text only: Ionic doesn't render HTML in alert messages.
+export function infoDialog(header, message, button = "Got it") {
   return new Promise((resolve) => {
-    const alert = present("ion-alert", { header, message: message.replace(/\n/g, "<br>"), buttons: ["OK"] });
-    alert.addEventListener("didDismiss", resolve, { once: true });
+    const alert = present("ion-alert", { header, message, cssClass: "info-alert", buttons: [{ text: button, role: "cancel" }] });
+    alert.addEventListener("didDismiss", () => resolve());
   });
 }
