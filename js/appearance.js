@@ -1,10 +1,13 @@
 const STORAGE_KEY = "shallowmod.appearance";
-export const DEFAULT_HUE = 253;
-const validHue = (hue) => Number.isInteger(hue) && hue >= 0 && hue <= 360;
+// A sentinel keeps the neutral default distinct from every selectable hue.
+export const DEFAULT_HUE = -1;
+export const DEFAULT_SLIDER_HUE = 253;
+const validHue = (hue) => Number.isInteger(hue) && (hue === DEFAULT_HUE || (hue >= 0 && hue <= 360));
 
 // Keep the accent's brightness and saturation as the hue changes.
 export function accentRgb(hue) {
-  const sector = (validHue(hue) ? hue : DEFAULT_HUE) / 60;
+  if (!validHue(hue) || hue === DEFAULT_HUE) return [243, 244, 246];
+  const sector = hue / 60;
   const secondary = 92 * (1 - Math.abs(sector % 2 - 1));
   return [[92, secondary, 0], [secondary, 92, 0], [0, 92, secondary],
     [0, secondary, 92], [secondary, 0, 92], [92, 0, secondary]][Math.floor(sector) % 6]

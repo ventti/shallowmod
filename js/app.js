@@ -6,7 +6,7 @@ import { parsePlaylist, formatPlaylist } from './playlist-format.js';
 import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
 import { paintAvatars } from './avatars.js';
 import { swipeable, preventDoubleTapZoom } from './gestures.js';
-import { AppearanceSettings, DEFAULT_HUE, accentRgb } from './appearance.js';
+import { AppearanceSettings, DEFAULT_HUE, DEFAULT_SLIDER_HUE, accentRgb } from './appearance.js';
 import { SoundSettings, DEFAULT_MODEL, DEFAULT_MIX } from './sound-settings.js';
 import { HELP, ABOUT } from './help.js';
 import { SyncStore } from './sync-store.js';
@@ -35,7 +35,7 @@ let trackInfo = null, infoRequest = null;
 const player = new Player();
 window.shallowmod = {player};
 const appearance = new AppearanceSettings();
-function applyAppearance(hue=appearance.hue) { document.body.style.setProperty('--ion-color-primary-rgb',accentRgb(hue).join(', ')); const val=$('accent-value'); if(val)val.textContent=`${hue}°`; const reset=$('accent-reset'); if(reset)reset.disabled=hue===DEFAULT_HUE; }
+function applyAppearance(hue=appearance.hue) { document.body.style.setProperty('--ion-color-primary-rgb',accentRgb(hue).join(', ')); const val=$('accent-value'); if(val)val.textContent=hue===DEFAULT_HUE?'Default':`${hue}°`; const reset=$('accent-reset'); if(reset)reset.disabled=hue===DEFAULT_HUE; }
 appearance.addEventListener('change',()=>applyAppearance()); applyAppearance();
 const stateForSync=()=>({favorites,playlists,recent,recentPlaylists,plays});
 syncStore=new SyncStore(stateForSync, patch=>{
@@ -224,8 +224,8 @@ function render() {
       $('sound-mix').addEventListener('ionChange',e=>{sound.setMix(Number(e.detail.value));updateReset();});
       $('sound-reset').addEventListener('click',()=>{sound.reset();$('sound-model').value=sound.model;$('sound-mix').value=sound.mix;$('sound-mix-value').textContent=`${sound.mix}%`;updateReset();});
     } else if(settingsPage==='Appearance') {
-      $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Accent color</h3><ion-list inset><ion-item><ion-range id="accent-hue" class="appearance-hue" min="0" max="360" step="1" value="${appearance.hue}" aria-label="Accent hue"><div slot="label">Hue <span class="range-value" id="accent-value">${appearance.hue}°</span></div></ion-range></ion-item><ion-item button detail="false" id="accent-reset" lines="none" ${appearance.hue===DEFAULT_HUE?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
-      $('accent-hue').addEventListener('ionInput',e=>applyAppearance(Number(e.detail.value)));$('accent-hue').addEventListener('ionChange',e=>appearance.setHue(Number(e.detail.value)));$('accent-reset').addEventListener('click',()=>{appearance.setHue(DEFAULT_HUE);$('accent-hue').value=appearance.hue;});
+      $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Accent color</h3><ion-list inset><ion-item><ion-range id="accent-hue" class="appearance-hue" min="0" max="360" step="1" value="${appearance.hue===DEFAULT_HUE?DEFAULT_SLIDER_HUE:appearance.hue}" aria-label="Accent hue"><div slot="label">Hue <span class="range-value" id="accent-value">${appearance.hue===DEFAULT_HUE?'Default':`${appearance.hue}°`}</span></div></ion-range></ion-item><ion-item button detail="false" id="accent-reset" lines="none" ${appearance.hue===DEFAULT_HUE?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
+      $('accent-hue').addEventListener('ionInput',e=>applyAppearance(Number(e.detail.value)));$('accent-hue').addEventListener('ionChange',e=>appearance.setHue(Number(e.detail.value)));$('accent-reset').addEventListener('click',()=>appearance.setHue(DEFAULT_HUE));
     } else if(settingsPage==='Playlist cloud sync') { syncSheet.render();
     } else if(settingsPage==='Help') {
       $('view').innerHTML=`<div class="settings-container sound-content"><ion-list inset class="settings-menu">${HELP.map((h,i)=>`<ion-item button detail="true" data-settings="Help/${h.id}" lines="${i===HELP.length-1?'none':'full'}"><ion-icon slot="start" name="${h.icon}"></ion-icon><ion-label>${h.title}</ion-label></ion-item>`).join('')}</ion-list></div>`;
@@ -323,7 +323,7 @@ function drawWave() {
   const ratio=devicePixelRatio||1, w=Math.round(rect.width*ratio), h=Math.round(rect.height*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   const ctx=canvas.getContext('2d'), style=getComputedStyle(canvas); ctx.clearRect(0,0,w,h);
-  const colors={played:style.getPropertyValue('--wave-played').trim()||'#ad99f5',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
+  const colors={played:style.getPropertyValue('--wave-played').trim()||'#f3f4f6',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
   const barW=Math.max(2,Math.round(3*ratio)), gap=Math.max(1,Math.round(ratio)), count=Math.floor(w/(barW+gap)), total=Math.max(1,Math.ceil(player.duration*10));
   for(let i=0;i<count;i++) {
     const a=Math.floor(i*total/count), b=Math.max(a+1,Math.ceil((i+1)*total/count));let peak=0,known=false;

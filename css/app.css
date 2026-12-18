@@ -10,7 +10,7 @@ ion-modal:not(.hydrated) {
 .ios body,
 .md body {
   /* Default accent RGB; Appearance overrides it. Shade and tint follow it. */
-  --ion-color-primary-rgb: 173, 153, 245;
+  --ion-color-primary-rgb: 243, 244, 246;
   --ion-color-primary: rgb(var(--ion-color-primary-rgb));
   --ion-color-primary-contrast: #141b25;   /* = --app-bg; Ionic needs it literal, with its rgb */
   --ion-color-primary-contrast-rgb: 20, 27, 37;
