@@ -10,16 +10,16 @@ ion-modal:not(.hydrated) {
 .ios body,
 .md body {
   /* Default accent RGB; Appearance overrides it. Shade and tint follow it. */
-  --ion-color-primary-rgb: 169, 156, 255;
+  --ion-color-primary-rgb: 173, 153, 245;
   --ion-color-primary: rgb(var(--ion-color-primary-rgb));
-  --ion-color-primary-contrast: #1e2a39;   /* = --app-bg; Ionic needs it literal, with its rgb */
-  --ion-color-primary-contrast-rgb: 30, 42, 57;
+  --ion-color-primary-contrast: #141b25;   /* = --app-bg; Ionic needs it literal, with its rgb */
+  --ion-color-primary-contrast-rgb: 20, 27, 37;
   --ion-color-primary-shade: color-mix(in srgb, var(--ion-color-primary) 88%, black);
   --ion-color-primary-tint: color-mix(in srgb, var(--ion-color-primary) 90%, white);
 
   /* The grays: every one in the app comes from these. */
-  --app-bg: #1e2a39;                     /* page, bars, rows; dark text on accents */
-  --app-surface: #263443;                /* tiles, covers, the tab bar, tag capsules */
+  --app-bg: #141b25;                     /* page, bars, rows; dark text on accents */
+  --app-surface: #1b2634;                /* tiles, covers, the tab bar, tag capsules */
   --app-text: #ffffff;
   --app-muted: var(--ion-color-medium);  /* secondary text */
   --app-border: rgba(255, 255, 255, 0.1);
@@ -27,7 +27,7 @@ ion-modal:not(.hydrated) {
   --app-shadow: rgba(0, 0, 0, 0.35);
 
   --ion-background-color: var(--app-bg);
-  --ion-background-color-rgb: 30, 42, 57;
+  --ion-background-color-rgb: 20, 27, 37;
   --ion-toolbar-background: var(--app-bg);
   --ion-tab-bar-background: var(--app-surface);
   --ion-tab-bar-background-focused: var(--app-surface);
@@ -618,7 +618,7 @@ ion-app > .np {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #4a5f86, #263443) center / cover no-repeat;
+  background: linear-gradient(135deg, #4a5f86, #1b2634) center / cover no-repeat;
   image-rendering: pixelated;
   color: var(--app-text);
   font-size: clamp(32px, 12vw, 64px);

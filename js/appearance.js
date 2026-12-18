@@ -1,14 +1,14 @@
 const STORAGE_KEY = "shallowmod.appearance";
-export const DEFAULT_HUE = 248;
+export const DEFAULT_HUE = 253;
 const validHue = (hue) => Number.isInteger(hue) && hue >= 0 && hue <= 360;
 
 // Keep the accent's brightness and saturation as the hue changes.
 export function accentRgb(hue) {
   const sector = (validHue(hue) ? hue : DEFAULT_HUE) / 60;
-  const secondary = 99 * (1 - Math.abs(sector % 2 - 1));
-  return [[99, secondary, 0], [secondary, 99, 0], [0, 99, secondary],
-    [0, secondary, 99], [secondary, 0, 99], [99, 0, secondary]][Math.floor(sector) % 6]
-    .map((v) => Math.round(156 + v));
+  const secondary = 92 * (1 - Math.abs(sector % 2 - 1));
+  return [[92, secondary, 0], [secondary, 92, 0], [0, 92, secondary],
+    [0, secondary, 92], [secondary, 0, 92], [92, 0, secondary]][Math.floor(sector) % 6]
+    .map((v) => Math.round(153 + v));
 }
 
 export class AppearanceSettings extends EventTarget {

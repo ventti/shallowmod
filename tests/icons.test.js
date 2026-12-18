@@ -12,7 +12,7 @@ test('install icons use the shared silhouette and expected formats', async()=>{
   ]);
   const mark=(await text('icons/shallowmod.svg')).match(/<path\b[^>]*\/>/)[0];
   for(const svg of ['icons/app-icon.svg','favicon.svg']){
-    const icon=await text(svg);assert(icon.includes(mark),'icon must keep the shared logo shape');assert(icon.includes('fill="#263443"'),'icon background matches the app surface');
+    const icon=await text(svg);assert(icon.includes(mark),'icon must keep the shared logo shape');assert(icon.includes('fill="#1b2634"'),'icon background matches the app surface');
     for(const color of ['#f34f5e','#f59142','#f6d04d','#70c86b','#43bbc4','#5186d8','#a36fcd'])assert(icon.includes(color));
   }
   for(const [file,size] of [['icons/icon-192.png',192],['icons/icon-512.png',512],['icons/icon-maskable-512.png',512],['icons/apple-touch-icon.png',180]]){

@@ -9,7 +9,7 @@ const ACCENTS = [
   ["#a99cff", "#6559b7"], ["#5ee0c0", "#2f9c85"], ["#ec81d1", "#b1248f"],
   ["#b8e986", "#73a82c"], ["#7dd3fc", "#168bbb"], ["#8ea5ff", "#465cc9"],
 ];
-const SURFACE = "#263443";   // --app-surface: the base the tint goes into; plain for no known composer
+const SURFACE = "#1b2634";   // --app-surface: the base the tint goes into; plain for no known composer
 // How much of the accent goes into it at each end of the tile's gradient: a
 // gentle diagonal from lighter (top left) to darker, like the app's cards, in
 // one hue, so a row of covers stays calm and the bright sprite stands out.

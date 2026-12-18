@@ -323,7 +323,7 @@ function drawWave() {
   const ratio=devicePixelRatio||1, w=Math.round(rect.width*ratio), h=Math.round(rect.height*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   const ctx=canvas.getContext('2d'), style=getComputedStyle(canvas); ctx.clearRect(0,0,w,h);
-  const colors={played:style.getPropertyValue('--wave-played').trim()||'#a99cff',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
+  const colors={played:style.getPropertyValue('--wave-played').trim()||'#ad99f5',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
   const barW=Math.max(2,Math.round(3*ratio)), gap=Math.max(1,Math.round(ratio)), count=Math.floor(w/(barW+gap)), total=Math.max(1,Math.ceil(player.duration*10));
   for(let i=0;i<count;i++) {
     const a=Math.floor(i*total/count), b=Math.max(a+1,Math.ceil((i+1)*total/count));let peak=0,known=false;

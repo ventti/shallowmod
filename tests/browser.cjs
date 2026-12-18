@@ -34,7 +34,7 @@ async function main() {
       const manifest=await (await fetch(link.href)).json();const images=[];
       for(const entry of [...manifest.icons,{src:apple.href}]){
         const image=await createImageBitmap(await (await fetch(entry.src)).blob()),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const g=canvas.getContext('2d');g.drawImage(image,0,0);const pixels=g.getImageData(0,0,image.width,image.height).data;
-        let outside=0;if(entry.purpose==='maskable')for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){if(Math.hypot(x+.5-image.width/2,y+.5-image.height/2)>image.width*.405){const i=(y*image.width+x)*4;if(Math.abs(pixels[i]-38)>4||Math.abs(pixels[i+1]-52)>4||Math.abs(pixels[i+2]-67)>4)outside++;}}
+        let outside=0;if(entry.purpose==='maskable')for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){if(Math.hypot(x+.5-image.width/2,y+.5-image.height/2)>image.width*.405){const i=(y*image.width+x)*4;if(Math.abs(pixels[i]-27)>4||Math.abs(pixels[i+1]-38)>4||Math.abs(pixels[i+2]-52)>4)outside++;}}
         images.push({width:image.width,height:image.height,cornerAlpha:pixels[3],outside});
       }
       return {display:manifest.display,images};
