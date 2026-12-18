@@ -11,6 +11,7 @@
     "test:live-sync": "node tests/live-sync.cjs",
     "test:browse-browser": "node tests/browse-browser.cjs",
     "test:sound-browser": "node tests/sound-browser.cjs",
+    "test:repeat-browser": "node tests/repeat-browser.cjs",
     "test:pwa-browser": "node tests/pwa-browser.cjs"
   },
   "devDependencies": {

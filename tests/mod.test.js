@@ -8,6 +8,12 @@ test('rejects unsupported and malformed modules', () => { assert.throws(()=>vali
 test('ends at F00 and applies tempo/speed changes', () => { const b=mod(); effect(b,0,0,15,3); effect(b,1,0,15,150); effect(b,2,0,15,0); const t=songTimeline(b); assert.equal(t.reason,'F00'); assert.ok(Math.abs(t.duration-(.12+.06+.05))<1e-10); });
 test('finite pattern loops complete before a repeated state', () => { const b=mod(); effect(b,0,0,14,0x60); effect(b,1,0,14,0x62); effect(b,2,0,15,0); const t=songTimeline(b); assert.equal(t.reason,'F00'); assert.equal(t.rows,6); assert.ok(Math.abs(t.duration-(.12+6*.12))<1e-10); });
 test('natural song wrap stops at repeated order and row', () => { const t=songTimeline(mod()); assert.equal(t.reason,'repeat'); assert.equal(t.rows,64); });
+test('records a loop after the intro and includes tempo in the repeated state', () => {
+  const b=mod(); effect(b,0,0,15,3); effect(b,2,0,11,0); effect(b,2,1,13,1);
+  const t=songTimeline(b); assert.equal(t.reason,'repeat'); assert.ok(Math.abs(t.loopStart-.18)<1e-10); assert.ok(Math.abs(t.duration-.30)<1e-10);
+  const c=mod(); effect(c,0,0,15,3); effect(c,1,0,11,0);
+  const changed=songTimeline(c); assert.equal(changed.reason,'repeat'); assert.ok(Math.abs(changed.loopStart-.18)<1e-10); assert.ok(Math.abs(changed.duration-.30)<1e-10);
+});
 test('pattern delay extends row without re-triggering it', () => { const b=mod(); effect(b,0,0,14,0xe2); effect(b,1,0,15,0); assert.ok(Math.abs(songTimeline(b).duration-(.12+.36))<1e-10); });
 
 test('local M3U playlists round-trip encoded Modland paths', async () => {

@@ -6,11 +6,11 @@ export class Player extends EventTarget {
   constructor() {
     super();
     this.queue = []; this.index = -1; this.current = null;
-    this.state = 'idle'; this.position = 0; this.duration = 0;
+    this.state = 'idle'; this.position = 0; this.streamPosition = 0; this.streamEnd = 0; this.duration = 0;
     this.repeat = localStorage.getItem('shallowmod.repeat') || 'off';
     this.shuffle = localStorage.getItem('shallowmod.shuffle') === 'true';
     this.cache = new Map(); this.peaks = new Map(); this.pending = new Map();
-    this.seq = 0; this.generation = 0; this.sources = new Set();
+    this.seq = 0; this.generation = 0; this.startRequest = 0; this.sources = new Set();
     this.model = DEFAULT_MODEL; this.stereoMix = DEFAULT_MIX; this.workerReady = false;
     setInterval(() => this.tick(), 120);
   }
@@ -68,7 +68,7 @@ export class Player extends EventTarget {
     this.abort?.abort(); this.worker?.terminate(); this.worker=null; this.workerReady=false; this.stopSources();
     for (const p of this.pending.values()) p.reject(new Error('Track changed'));
     this.pending.clear(); this.cache.clear(); this.peaks.clear();
-    this.current = item; this.moduleInfo = null; this.position = 0; this.duration = 0; this.wantPlay = autoplay;
+    this.current = item; this.moduleInfo = null; this.position = 0; this.streamPosition = 0; this.streamEnd = 0; this.duration = 0; this.timeline = null; this.wantPlay = autoplay;
     this.emit('track', {item}); this.emit('peaks'); this.emit('queue');
     this.setState('loading', 'Downloading from Modland…');
     const ac = this.audio;
@@ -91,7 +91,7 @@ export class Player extends EventTarget {
         if (message.type === 'ready') {
           this.workerReady=true;
           if (this.model!==initModel) worker.postMessage({type:'model',model:this.model});
-          this.duration = message.timeline.duration; this.totalFrames = message.timeline.frames;
+          this.timeline = message.timeline; this.duration = this.streamEnd = this.timeline.duration; this.totalFrames = this.timeline.frames;
           this.emit('time');
           if (this.wantPlay) this.start(); else this.setState('paused');
         } else if (message.type === 'audio') {
@@ -114,34 +114,49 @@ export class Player extends EventTarget {
   }
   addPeaks(start, chunk) {
     const rate = this.audio.sampleRate, bucket = Math.floor(rate / 10);
-    for (let i=0; i<chunk.left.length; i += bucket) {
+    const length = Math.min(chunk.left.length, Math.max(0, this.totalFrames - start));
+    if (!length) return;
+    for (let i=0; i<length; i += bucket) {
       let peak = 0;
-      for (let j=i; j<Math.min(i+bucket,chunk.left.length); j++) peak = Math.max(peak, Math.abs(chunk.left[j]), Math.abs(chunk.right[j]));
+      for (let j=i; j<Math.min(i+bucket,length); j++) peak = Math.max(peak, Math.abs(chunk.left[j]), Math.abs(chunk.right[j]));
       this.peaks.set(Math.floor((start+i)*10/rate), peak);
     }
     this.emit('peaks');
   }
+  continuous() { return this.repeat === 'one' && this.timeline?.reason === 'repeat'; }
+  endFrame() { return Math.ceil(this.streamEnd * this.audio.sampleRate); }
+  displayPosition(position) {
+    if (this.timeline?.reason !== 'repeat' || position < this.duration) return Math.min(position, this.duration);
+    const loopStart = this.timeline.loopStart, loopLength = this.duration - loopStart;
+    return loopStart + (position - this.duration) % loopLength;
+  }
   chunk(start) {
-    if (this.cache.has(start)) { const chunk = this.cache.get(start); this.cache.delete(start); this.cache.set(start, chunk); return Promise.resolve(chunk); }
+    // A repeat disabled mid-loop still needs the real stream up to its next end.
+    const continuous = this.continuous() || this.streamEnd > this.duration, cached = this.cache.get(start);
+    const needed = this.continuous() ? this.audio.sampleRate : Math.min(this.audio.sampleRate, Math.max(0, this.endFrame() - start));
+    if (cached && cached.left.length >= needed) { this.cache.delete(start); this.cache.set(start, cached); return Promise.resolve(cached); }
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       this.pending.set(id, {resolve, reject});
-      this.worker.postMessage({type:'render', id, start, frames:this.audio.sampleRate});
+      this.worker.postMessage({type:'render', id, start, frames:this.audio.sampleRate, continuous});
     });
   }
   stopSources() {
+    this.startRequest++;
     this.scheduleId = (this.scheduleId || 0) + 1;
     for (const s of this.sources) { try { s.stop(); } catch {} }
     this.sources.clear();
   }
   async start() {
     if (!this.worker || !this.duration) return;
+    const request = ++this.startRequest, generation = this.generation;
     await this.audio.resume();
+    if (request !== this.startRequest || generation !== this.generation || !this.worker) return;
     this.stopSources();
     const id = this.scheduleId;
-    this.anchorPosition = this.position;
+    this.anchorPosition = this.streamPosition;
     this.anchorTime = this.audio.currentTime + 0.05;
-    this.nextFrame = Math.floor(this.position * this.audio.sampleRate);
+    this.nextFrame = Math.floor(this.streamPosition * this.audio.sampleRate);
     this.nextTime = this.anchorTime;
     this.setState('playing');
     this.schedule(id);
@@ -151,7 +166,7 @@ export class Player extends EventTarget {
     this.scheduling = true;
     try {
       const rate = this.audio.sampleRate;
-      while (id === this.scheduleId && this.state === 'playing' && this.nextFrame < this.totalFrames && this.nextTime < this.audio.currentTime + 2) {
+      while (id === this.scheduleId && this.state === 'playing' && (this.continuous() || this.nextFrame < this.endFrame()) && this.nextTime < this.audio.currentTime + 2) {
         const start = Math.floor(this.nextFrame / rate) * rate;
         const chunk = await this.chunk(start);
         if (id !== this.scheduleId || this.state !== 'playing') break;
@@ -160,10 +175,10 @@ export class Player extends EventTarget {
           const gap = this.audio.currentTime + 0.05 - this.nextTime;
           this.nextTime += gap; this.anchorTime += gap;
         }
-        const offset = this.nextFrame - start, count = chunk.left.length - offset;
+        const offset = this.nextFrame - start, count = Math.min(chunk.left.length - offset, this.continuous() ? Infinity : this.endFrame() - this.nextFrame);
         if (count <= 0) break;
         const buffer = this.audio.createBuffer(2, count, rate);
-        buffer.copyToChannel(chunk.left.subarray(offset), 0); buffer.copyToChannel(chunk.right.subarray(offset), 1);
+        buffer.copyToChannel(chunk.left.subarray(offset, offset+count), 0); buffer.copyToChannel(chunk.right.subarray(offset, offset+count), 1);
         const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.mixInput);
         source.onended = () => this.sources.delete(source);
         this.sources.add(source); source.start(this.nextTime);
@@ -176,9 +191,14 @@ export class Player extends EventTarget {
   }
   tick() {
     if (this.state === 'playing') {
-      this.position = Math.min(this.duration, this.anchorPosition + Math.max(0, this.audio.currentTime - this.anchorTime));
-      if (this.position >= this.duration) { this.position = this.duration; this.stopSources(); this.ended(); }
-      else this.schedule(this.scheduleId);
+      this.streamPosition = this.anchorPosition + Math.max(0, this.audio.currentTime - this.anchorTime);
+      if (!this.continuous() && this.streamPosition >= this.streamEnd) {
+        this.streamPosition = this.streamEnd; this.position = this.duration;
+        this.stopSources(); this.ended();
+      } else {
+        this.position = this.displayPosition(this.streamPosition);
+        this.schedule(this.scheduleId);
+      }
     }
     this.emit('time');
   }
@@ -187,12 +207,12 @@ export class Player extends EventTarget {
     if (this.state === 'error') return this.load(true);
     if (this.state === 'loading') { this.wantPlay = !this.wantPlay; return; }
     if (this.state === 'playing') { this.tick(); this.stopSources(); this.setState('paused'); }
-    else { if (this.position >= this.duration) this.position = 0; this.wantPlay = true; this.start(); }
+    else { if (this.position >= this.duration) { this.position = this.streamPosition = 0; this.streamEnd = this.duration; } this.wantPlay = true; this.start(); }
   }
   seek(seconds) {
     if (!this.duration) return;
     const playing = this.state === 'playing';
-    this.stopSources(); this.position = Math.max(0, Math.min(this.duration, seconds));
+    this.stopSources(); this.position = this.streamPosition = Math.max(0, Math.min(this.duration, seconds)); this.streamEnd = this.duration;
     this.emit('time'); if (playing) this.start();
   }
   next(force = true) {
@@ -204,7 +224,21 @@ export class Player extends EventTarget {
     this.load(true);
   }
   previous() { if (this.position > 3) this.seek(0); else if (this.queue.length) { this.index = (this.index + this.queue.length - 1) % this.queue.length; this.load(true); } }
-  ended() { if (this.repeat === 'one') { this.position = 0; this.start(); } else this.next(false); }
-  setRepeat() { const modes = ['off','all','one']; this.repeat = modes[(modes.indexOf(this.repeat)+1)%3]; localStorage.setItem('shallowmod.repeat',this.repeat); this.emit('queue'); }
+  ended() { if (this.repeat === 'one') { this.position = this.streamPosition = 0; this.streamEnd = this.duration; this.start(); } else this.next(false); }
+  setRepeat() {
+    const wasContinuous = this.continuous();
+    if (this.state === 'playing') this.tick();
+    const modes = ['off','all','one']; this.repeat = modes[(modes.indexOf(this.repeat)+1)%3];
+    localStorage.setItem('shallowmod.repeat',this.repeat); this.emit('queue');
+    if (wasContinuous !== this.continuous()) {
+      // Discard audio booked under the old end policy. Preserve the actual
+      // replay position through the next boundary when repeat is turned off.
+      if (wasContinuous && this.streamPosition >= this.duration) this.streamEnd = this.streamPosition + this.duration - this.position;
+      else if (!wasContinuous && this.streamPosition < this.duration) this.streamEnd = this.duration;
+      const playing = this.state === 'playing';
+      this.stopSources();
+      if (playing) this.start();
+    }
+  }
   setShuffle() { this.shuffle = !this.shuffle; localStorage.setItem('shallowmod.shuffle',this.shuffle); this.emit('queue'); }
 }

@@ -49,10 +49,12 @@ self.onmessage = async ({data: msg}) => {
       model = msg.model === 'A1200' ? 'A1200' : 'A500';
       reset();
     } else if (msg.type === 'render') {
-      const start = Math.max(0, Math.min(timeline.frames, msg.start));
+      // Natural repeats continue in the same emulator, preserving all replay and Paula state.
+      const end = msg.continuous && timeline.reason === 'repeat' ? Infinity : timeline.frames;
+      const start = Math.max(0, Math.min(end, msg.start));
       if (start < cursor) reset();
       if (start > cursor) render(start - cursor);
-      const count = Math.max(0, Math.min(msg.frames, timeline.frames - cursor));
+      const count = Math.max(0, Math.min(msg.frames, end - cursor));
       const left = new Float32Array(count), right = new Float32Array(count);
       render(count, left, right);
       self.postMessage({type:'audio', id:msg.id, start, left, right}, [left.buffer, right.buffer]);

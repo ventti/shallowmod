@@ -37,12 +37,12 @@ export function validateMOD(bytes) {
 export function songTimeline(bytes, sampleRate = 48000) {
   const { length } = validateMOD(bytes);
   let order = 0, row = 0, speed = 6, tempo = 125, seconds = 6 * 2.5 / 125;
-  const starts = [0,0,0,0], counts = [0,0,0,0], seen = new Set();
-  let reason = 'limit', rows = 0;
+  const starts = [0,0,0,0], counts = [0,0,0,0], seen = new Map();
+  let reason = 'limit', rows = 0, loopStart = null;
   for (; rows < 200000 && seconds < 2700; rows++) {
-    const key = `${order}:${row}:${starts.join(',')}:${counts.join(',')}`;
-    if (seen.has(key)) { reason = 'repeat'; break; }
-    seen.add(key);
+    const key = `${order}:${row}:${speed}:${tempo}:${starts.join(',')}:${counts.join(',')}`;
+    if (seen.has(key)) { reason = 'repeat'; loopStart = seen.get(key); break; }
+    seen.set(key, seconds);
     const pattern = bytes[952 + order], base = 1084 + pattern * 1024 + row * 16;
     let jump = null, breakRow = 0, loopRow = null, delay = 0, end = false;
     for (let ch = 0; ch < 4; ch++) {
@@ -66,5 +66,5 @@ export function songTimeline(bytes, sampleRate = 48000) {
     else if (loopRow !== null) row = loopRow;
     else if (++row === 64) { row = 0; order = (order + 1) % length; }
   }
-  return { duration: seconds, frames: Math.ceil(seconds * sampleRate), reason, rows };
+  return { duration: seconds, frames: Math.ceil(seconds * sampleRate), reason, rows, loopStart };
 }
