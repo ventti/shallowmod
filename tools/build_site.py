@@ -13,7 +13,7 @@ DIRECTORIES = {'css': '.css', 'js': '.js', 'icons': '.svg'}
 SOURCE = 'https://modland.com/allmods.zip'
 
 
-def build_site(root, output, index, min_tracks=1):
+def build_site(root, output, index, min_tracks=1, composer_names=None):
     root, output, index = Path(root).resolve(), Path(output).resolve(), Path(index).resolve()
     if (output == root or output in root.parents or output == index or output in index.parents
             or (root in output.parents and output != root / '_site')):
@@ -22,6 +22,18 @@ def build_site(root, output, index, min_tracks=1):
     if (not isinstance(data, dict) or data.get('source') != SOURCE
             or not isinstance(data.get('tracks'), list) or len(data['tracks']) < min_tracks):
         raise ValueError(f'Invalid or incomplete Modland index (need at least {min_tracks:,} tracks)')
+
+    names = None
+    if composer_names is not None:
+        name_path = Path(composer_names).resolve()
+        if output == name_path or output in name_path.parents:
+            raise ValueError('Output cannot overwrite the composer-name snapshot')
+        if name_path.stat().st_size > 10 * 1024 * 1024:
+            raise ValueError('Composer-name snapshot is too large')
+        names = name_path.read_bytes()
+        name_data = json.loads(names)
+        if not isinstance(name_data, dict) or name_data.get('version') != 1 or not isinstance(name_data.get('names'), dict):
+            raise ValueError('Invalid composer-name snapshot')
 
     if (root / 'assets').is_symlink():
         raise ValueError('Unsafe assets directory')
@@ -47,7 +59,9 @@ def build_site(root, output, index, min_tracks=1):
         shutil.copyfile(source, target)
     (output / 'data').mkdir()
     shutil.copyfile(index, output / 'data/index.json')
-    print(f'Staged {len(sources) + 1} site files and {len(data["tracks"]):,} catalogue entries in {output}')
+    if names is not None:
+        (output / 'data/composers.json').write_bytes(names)
+    print(f'Staged {len(sources) + 1 + (names is not None)} site files and {len(data["tracks"]):,} catalogue entries in {output}')
 
 
 def main():
@@ -55,10 +69,11 @@ def main():
     parser.add_argument('--output', default='_site', help='Output directory (recreated)')
     parser.add_argument('--index', default='data/index.json', help='Metadata-only catalogue')
     parser.add_argument('--min-tracks', type=int, default=1, help='Reject unexpectedly small catalogues')
+    parser.add_argument('--composer-names', help='Optional public composer-name snapshot (not cached offline)')
     args = parser.parse_args()
     if args.min_tracks < 1:
         parser.error('--min-tracks must be at least 1')
-    build_site(ROOT, args.output, args.index, args.min_tracks)
+    build_site(ROOT, args.output, args.index, args.min_tracks, args.composer_names)
 
 
 if __name__ == '__main__':

@@ -6,10 +6,31 @@ export function archiveURL(path) {
 export function isArchivePath(path) {
   return typeof path === 'string' && path.startsWith('Protracker/') && path.toLowerCase().endsWith('.mod') && path.split('/').length >= 3 && path.split('/').every(p => p && p !== '.' && p !== '..');
 }
-export function metadata(path, size = 0) {
+export function metadata(path, size = 0, dz = null) {
   const parts = path.split('/');
-  return { path, size, title: parts.at(-1).replace(/\.mod$/i, ''), author: parts[1], dir: parts.slice(0, -1).join('/') };
+  const item = { path, size, title: parts.at(-1).replace(/\.mod$/i, ''), author: parts[1], dir: parts.slice(0, -1).join('/') };
+  if (dz && Number.isSafeInteger(dz.id) && dz.id > 0) {
+    item.demozoo = {id:dz.id, title:typeof dz.title==='string'?dz.title.trim():'',
+      authors:Array.isArray(dz.authors)?dz.authors.filter(a=>typeof a==='string'):[],
+      groups:Array.isArray(dz.groups)?dz.groups.filter(g=>typeof g==='string'):[],
+      date:typeof dz.date==='string'?dz.date:'',
+      tags:Array.isArray(dz.tags)?dz.tags.filter(t=>typeof t==='string'&&t.trim()&&t.length<=255):[],
+      competitions:Array.isArray(dz.competitions)?dz.competitions.filter(c=>c&&Number.isSafeInteger(c.id)&&c.id>0&&Number.isSafeInteger(c.party_id)&&c.party_id>0&&typeof c.party==='string'&&c.party.length<=255&&typeof c.name==='string'&&c.name.length<=255&&typeof c.ranking==='string'&&c.ranking.length<=32).map(c=>({id:c.id,party_id:c.party_id,party:c.party,name:c.name,ranking:c.ranking,position:Number.isSafeInteger(c.position)?c.position:null,...(Object.prototype.hasOwnProperty.call(c,'event_date')?{event_date:c.event_date}: {})})):[]};
+    if (item.demozoo.title) item.title = item.demozoo.title;
+  }
+  return item;
 }
+
+// Demozoo's release byline is authors joined by + and explicit affiliations by ^.
+// Do not infer historical membership from a composer's current or former groups.
+export function demozooByline(dz) {
+  const clean = values => Array.isArray(values) ? values.filter(v=>typeof v==='string').map(v=>v.trim()).filter(Boolean) : [];
+  const authors = clean(dz?.authors), groups = clean(dz?.groups);
+  if (!authors.length) return '';
+  return authors.join(' + ') + (groups.length ? ` / ${groups.join(' ^ ')}` : '');
+}
+export function displayCredit(item) { return demozooByline(item?.demozoo) || item?.author || ''; }
+
 export function validateMOD(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 1084) throw new Error('Unsupported or malformed file: not a 31-instrument ProTracker MOD.');
   const sig = String.fromCharCode(...bytes.slice(1080, 1084));

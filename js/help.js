@@ -1,9 +1,9 @@
 // ShallowSID's Help and About layout, describing the features in this app.
 export const HELP = [
   {id:'search',title:'Search',icon:'search-outline',html:`
-    <p>Search for a module title, composer or folder name.</p>
+    <p>Search for a module title, composer, folder name, release date, tag or competition. Use <code>#</code> to browse matching music tags. Competitions on Home group events by decade and year; search by event or year.</p>
     <h2>Titles and composers</h2><p>Combine words to narrow the results, for example <code>4-mat crosswind</code>. Search ignores capitals and accents. Use the sort button to sort by name or folder.</p>
-    <h2>Tips</h2><p>Open the search results’ More menu to save matches as a new playlist. Browse groups Modland’s Protracker composer folders by first letter; nested archive folders are kept intact.</p>`},
+    <h2>Tips</h2><p>Tap a composer in the search results to open its Modland folder, or tap the song to play it. Open the search results’ More menu to save matches as a new playlist. Browse groups Modland’s Protracker composer folders by first letter; nested archive folders are kept intact.</p>`},
   {id:'sync',title:'Sync',icon:'cloud-outline',html:`
     <p>Playlist cloud sync keeps playlists, favorites, sound, appearance and play history across devices. Create a sync key on the first device, then enter it or scan its QR code on your other devices. You can also import or export local user data in <a href="#/settings/sync">Playlist cloud sync</a>.</p>
     <h2>Connect another device</h2><ol><li>On your first device, choose <strong>Create New Sync Key</strong>.</li><li>On the other device, scan its QR code or choose <strong>Enter Sync Key</strong>.</li></ol><p>Use the same key on every device. Existing data is merged when you join.</p>
@@ -15,8 +15,8 @@ export const HELP = [
 export const ABOUT={id:'about',title:'About',html:`
   <header class="ion-text-center"><img class="notice-logo" src="icons/icon-192.png" width="88" height="88" alt=""><h1 class="notice-title">ShallowMOD</h1><p class="muted">The easy Amiga music web player<br>Version <code>dev</code></p></header>
   <h2>Ideology</h2><p>We deliberately keep your private playlists and listening history on your device. Optional encrypted sync keeps them in step across your devices without an account.</p>
-  <h2>Music</h2><p>Modules come from <a href="https://modland.com/" target="_blank" rel="noopener">Modland</a> and its contributors. The index covers the Protracker folder; not every indexed file is a supported four-channel module.</p>
+  <h2>Music</h2><p>Modules come from <a href="https://modland.com/" target="_blank" rel="noopener">Modland</a> and its contributors. Some song titles, credits, release dates, tags, competition results and public composer names are provided by <a href="https://demozoo.org/" target="_blank" rel="noopener">Demozoo</a> and its contributors. The index covers the Protracker folder; not every indexed file is a supported four-channel module.</p>
   <h2>Player engine</h2><p>Peter “Crayon” Hanning’s ProTracker 2.3A 68000 replay routine, running in <a href="https://github.com/andremichelle/protracker" target="_blank" rel="noopener">André Michelle’s ProTracker emulator</a> built for WebAssembly. The replay routine is public domain; the emulator is MIT licensed.</p>
   <h2>Libraries</h2><ul><li><a href="https://ionicframework.com/" target="_blank" rel="noopener">Ionic</a> for the interface.</li><li><a href="https://www.dicebear.com/" target="_blank" rel="noopener">DiceBear</a> Critters for composer avatars, CC0.</li><li><a href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener">qrcode-generator</a> and <a href="https://github.com/cozmo/jsQR" target="_blank" rel="noopener">jsQR</a> for sync key QR codes when sync is configured.</li></ul>
-  <h2>Credits</h2><p>Adapted from ShallowSID, idea and production by Vent. Thanks to the Modland and ProTracker contributors.</p>
+  <h2>Credits</h2><p>Adapted from ShallowSID, idea and production by Vent. Thanks to the Modland, Demozoo and ProTracker contributors.</p>
   <h2>License</h2><p>ShallowMOD is free software under the <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener">GNU GPL, version 2 or later</a>.</p>`};

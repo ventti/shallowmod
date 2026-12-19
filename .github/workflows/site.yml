@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Serialize production builds through deployment so each sees the last
+# published Demozoo state. Pull requests stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'production' }}
+  cancel-in-progress: false
+
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
@@ -32,12 +38,76 @@ jobs:
       # Rebuild only metadata. MOD files are downloaded directly by users from Modland.
       - name: Refresh Modland catalogue
         run: python3 tools/build_index.py --output "$RUNNER_TEMP/index.json"
+      - name: Preserve Demozoo metadata from the deployed catalogue
+        run: >-
+          python3 tools/demozoo.py prepare
+          --index "$RUNNER_TEMP/index.json" --seed data/demozoo-seed.json.gz
+          --previous-url https://shallowmod.web.app/data/index.json
+          --min-tracks 50000 --output "$RUNNER_TEMP/index.json"
+      - name: Apply Demozoo metadata exclusions
+        run: >-
+          python3 tools/demozoo.py exclude --index "$RUNNER_TEMP/index.json"
+          --file data/demozoo-exclusions.json
+      - name: Preserve the separate public composer-name snapshot
+        run: >-
+          python3 tools/composer_names.py prepare --index "$RUNNER_TEMP/index.json"
+          --previous-url https://shallowmod.web.app/data/composers.json
+          --exclusions data/composer-exclusions.json --output "$RUNNER_TEMP/composers.json"
+      # Reruns use the last published state; the next daily schedule retries.
+      # A small cache marker also limits repeated export downloads if a later
+      # test or deployment fails before the reconciliation state is published.
+      - name: Check whether Demozoo reconciliation is due
+        id: demozoo_due
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        run: python3 tools/demozoo.py check-reconcile --index "$RUNNER_TEMP/index.json" --names "$RUNNER_TEMP/composers.json" >> "$GITHUB_OUTPUT"
+      - name: Restore the latest reconciliation attempt
+        if: steps.demozoo_due.outputs.due == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/demozoo-reconcile-attempt
+          key: demozoo-reconcile-attempt-v1-${{ github.run_id }}
+          restore-keys: demozoo-reconcile-attempt-v1-
+      - name: Check the reconciliation backoff
+        id: demozoo_attempt
+        if: steps.demozoo_due.outputs.due == 'true'
+        run: >-
+          python3 tools/demozoo.py check-reconcile --index "$RUNNER_TEMP/index.json"
+          --marker "$RUNNER_TEMP/demozoo-reconcile-attempt" --names "$RUNNER_TEMP/composers.json" >> "$GITHUB_OUTPUT"
+      - name: Reserve the reconciliation attempt
+        if: steps.demozoo_attempt.outputs.due == 'true'
+        run: date -u +'%Y-%m-%dT%H:%M:%SZ' > "$RUNNER_TEMP/demozoo-reconcile-attempt"
+      - name: Save the reconciliation attempt
+        if: steps.demozoo_attempt.outputs.due == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/demozoo-reconcile-attempt
+          key: demozoo-reconcile-attempt-v1-${{ github.run_id }}
+      - name: Reconcile Demozoo metadata when due
+        if: steps.demozoo_attempt.outputs.due == 'true'
+        run: python3 tools/demozoo.py reconcile --index "$RUNNER_TEMP/index.json" --names "$RUNNER_TEMP/composers.json"
+      - name: Suppress changed composer names
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          DEMOZOO_API_KEY: ${{ secrets.DEMOZOO_API_KEY }}
+        run: python3 tools/composer_names.py sync --index "$RUNNER_TEMP/index.json" --names "$RUNNER_TEMP/composers.json"
+      - name: Sync Demozoo changes and new MOD paths
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          DEMOZOO_API_KEY: ${{ secrets.DEMOZOO_API_KEY }}
+        run: python3 tools/demozoo.py sync --index "$RUNNER_TEMP/index.json" --limit 40
+      - name: Reapply composer-name exclusions and current credits
+        run: >-
+          python3 tools/composer_names.py prepare --index "$RUNNER_TEMP/index.json"
+          --previous "$RUNNER_TEMP/composers.json" --exclusions data/composer-exclusions.json
+          --output "$RUNNER_TEMP/composers.json"
       - name: Assemble static site
-        run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000
+        run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
       - run: npm run test:browser
       - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
+      - run: npm run test:composer-browser
+      - run: npm run test:tags-browser
       - run: npm run test:sound-browser
       - run: npm run test:repeat-browser
       - run: npm run test:sync-browser

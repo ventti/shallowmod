@@ -12,7 +12,9 @@
     "test:browse-browser": "node tests/browse-browser.cjs",
     "test:sound-browser": "node tests/sound-browser.cjs",
     "test:repeat-browser": "node tests/repeat-browser.cjs && node tests/repeat-ui-browser.cjs",
-    "test:pwa-browser": "node tests/pwa-browser.cjs"
+    "test:pwa-browser": "node tests/pwa-browser.cjs",
+    "test:composer-browser": "node tests/composer-browser.cjs",
+    "test:tags-browser": "node tests/tags-browser.cjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

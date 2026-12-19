@@ -30,7 +30,7 @@ class SiteBuildTest(unittest.TestCase):
         self.output = Path(self.tmp.name) / 'output'
 
     def test_allowlist_and_fresh_output(self):
-        for name in ('assets/song.mod', 'js/song.mod', 'data/allmods.zip', 'css/.hidden.css', 'icons/secret.txt', 'private.txt'):
+        for name in ('assets/song.mod', 'js/song.mod', 'data/allmods.zip', 'css/.hidden.css', 'icons/secret.txt', 'private.txt', 'DEMOZOO_API_KEY', 'data/demozoo-seed.json.gz', 'data/demozoo-exclusions.json'):
             (self.root / name).write_text('do not publish')
         (self.root / 'js/nested').mkdir()
         (self.root / 'js/nested/hidden.js').write_text('do not publish')
@@ -40,6 +40,19 @@ class SiteBuildTest(unittest.TestCase):
         files = {p.relative_to(self.output).as_posix() for p in self.output.rglob('*') if p.is_file()}
         self.assertEqual(files, set(site.FILES) | {'data/index.json', 'css/asset.css', 'js/asset.js', 'icons/asset.svg'})
         self.assertEqual((self.output / 'data/index.json').read_text(), self.index.read_text())
+
+    def test_optional_composer_names_are_not_part_of_offline_shell(self):
+        names = self.root.parent / 'composers.json'
+        names.write_text(json.dumps({'version': 1, 'names': {'Example': [1, 'A Name']}}))
+        site.build_site(self.root, self.output, self.index, composer_names=names)
+        self.assertEqual(json.loads((self.output / 'data/composers.json').read_text())['names']['Example'], [1, 'A Name'])
+        self.assertNotIn('./data/composers.json', Path('service-worker.js').read_text())
+        (self.output / 'marker').write_text('preserved')
+        names.write_text('{}')
+        with self.assertRaises(ValueError): site.build_site(self.root, self.output, self.index, composer_names=names)
+        self.assertTrue((self.output / 'marker').exists())
+        with self.assertRaises(ValueError): site.build_site(self.root, self.output, self.index, composer_names=self.output / 'data/composers.json')
+        self.assertTrue((self.output / 'marker').exists())
 
     def test_small_or_wrong_catalogue_cannot_replace_existing_site(self):
         self.output.mkdir()
@@ -85,6 +98,8 @@ class SiteBuildTest(unittest.TestCase):
         self.assertNotIn('firestore', config)
         self.assertNotIn('redirects', config['hosting'])
         self.assertNotIn('rewrites', config['hosting'])
+        names = [entry for entry in config['hosting']['headers'] if entry['source'] == '/data/composers.json']
+        self.assertEqual(names[0]['headers'], [{'key':'Cache-Control', 'value':'no-store'}])
 
 
 if __name__ == '__main__':

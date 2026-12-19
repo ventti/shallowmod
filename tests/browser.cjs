@@ -42,8 +42,8 @@ async function main() {
     assert.equal(icons.display,'standalone');assert.deepEqual(icons.images.map(i=>[i.width,i.height]),[[192,192],[512,512],[512,512],[180,180]]);assert.equal(icons.images[0].cornerAlpha,0);assert.equal(icons.images[2].cornerAlpha,255);assert.equal(icons.images[2].outside,0,'maskable artwork must remain in the safe zone');
     const svgIcon=await phone.evaluate(async()=>{const img=new Image();img.src='favicon.svg';await img.decode();const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.drawImage(img,0,0,128,128);const px=g.getImageData(0,0,128,128).data;let colorful=0;for(let i=0;i<px.length;i+=4)if(Math.max(px[i],px[i+1],px[i+2])-Math.min(px[i],px[i+1],px[i+2])>40&&px[i+3]>240)colorful++;return {cornerAlpha:px[3],colorful};});assert.equal(svgIcon.cornerAlpha,0);assert(svgIcon.colorful>500,'SVG favicon must render the rainbow');
     assert(await phone.locator('#title-toolbar').isHidden());
-    assert.equal(await phone.locator('.home .chips ion-chip').count(),10);
-    assert.equal(await phone.locator('.home .shelf-card').count(),7);
+    assert.equal(await phone.locator('.home [data-composer-chip]').count(),10);
+    assert.equal(await phone.locator('.home .shelf:not(.chart-shelf) .shelf-card').count(),7);
     assert(!((await phone.locator('#view').innerText()).includes('Press play on the past')));
     await phone.locator('[data-composer-chip]').first().click(); await phone.waitForSelector('.composer-head'); assert(await phone.locator('[data-composer-folder]').isVisible()); await phone.click('#back');
     await phone.locator('.shelf-card').first().click(); await phone.waitForSelector('[data-save-list]'); assert(await phone.locator('[data-play-all]').isEnabled()); await phone.click('#back');
