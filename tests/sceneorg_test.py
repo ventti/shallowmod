@@ -1,4 +1,8 @@
+import json
+from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, 'tools')
@@ -100,3 +104,43 @@ class SceneOrgTest(unittest.TestCase):
         unsupported, used, failed, _ = scene.sync_index(index(PATH), files, lambda _: b'Miscellaneous!', None)
         self.assertEqual((used, failed), (1, 0))
         self.assertTrue(unsupported['sceneorg']['sources'][RESULTS]['unparsed'])
+
+    def test_full_cli_rechecks_unchanged_sources_and_preserves_other_metadata(self):
+        dz = {'id': 42, 'title': 'Light Years', 'authors': ['Aria'], 'date': '2024-08-15'}
+        initial = {'source': SOURCE, 'tracks': [[PATH, SIZE, dz]], 'demozoo': {'cursor': 'checkpoint'},
+                   'curation': {PATH: {'release_date': '2024-08-16'}}}
+        initial, _, _, _ = scene.sync_index(initial, self.files, fetch, None, interval=0)
+        updated_text = RESULT_TEXT.replace('593', '602')
+        final = self.run_full_cli(initial, {RESULTS: updated_text, NOTE: NOTE_TEXT})
+        self.assertEqual(final['tracks'], initial['tracks'])
+        self.assertEqual(final['demozoo'], initial['demozoo'])
+        self.assertEqual(final['curation'], initial['curation'])
+        self.assertTrue(final['sceneorg']['seeded'])
+        self.assertEqual(final['sceneorg']['sources'][RESULTS]['entries'][0]['result']['score'], '602')
+
+    def test_full_cli_leaves_catalogue_unchanged_if_a_source_cannot_be_read(self):
+        initial, _, _, _ = scene.sync_index(index(PATH), self.files, fetch, None, interval=0)
+        self.assertEqual(self.run_full_cli(initial, {RESULTS: RESULT_TEXT}, expect_failure=True), initial)
+
+    def run_full_cli(self, initial, bodies, expect_failure=False):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalogue = root / 'index.json'
+            catalogue.write_text(json.dumps(initial), encoding='utf-8')
+            listing = root / 'ls-lR'
+            listing.write_text(CATALOGUE, encoding='utf-8')
+            for name, body in bodies.items():
+                target = root / name.lstrip('/')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(body, encoding='utf-8')
+            original = catalogue.read_bytes()
+            run = subprocess.run([sys.executable, 'tools/sceneorg.py', 'sync', '--full',
+                                  '--index', str(catalogue), '--listing', str(listing), '--mirror', str(root)],
+                                 capture_output=True, text=True)
+            if expect_failure:
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn('import incomplete', run.stderr)
+                self.assertEqual(catalogue.read_bytes(), original)
+            else:
+                self.assertEqual(run.returncode, 0, run.stderr)
+            return json.loads(catalogue.read_text(encoding='utf-8'))

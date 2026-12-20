@@ -339,6 +339,13 @@ def sync_index(index, files, fetch, limit, interval=1.1, sleeper=time.sleep):
     return {**index, 'sceneorg': {**old, 'sources': sources, 'cursor': cursor}}, requests, failures, len(due)
 
 
+def reset_import_state(index):
+    # Source evidence is rebuildable. Track metadata and any curated layers
+    # belong to their own owners and are carried through unchanged.
+    previous = index.get('sceneorg', {})
+    return {**index, 'sceneorg': {**previous, 'version': 1, 'sources': {}, 'cursor': '', 'seeded': True}}
+
+
 def fetch_bytes(url, limit):
     request = Request(url, headers={'User-Agent': 'ShallowMOD metadata sync (github.com/ventti/shallowmod)'})
     with urlopen(request, timeout=15) as response:
@@ -374,7 +381,13 @@ def main():
         else:
             command.add_argument('--listing', help='Local plain or gzip ls-lR snapshot')
             command.add_argument('--mirror', type=Path, help='Local directory containing parties/')
-            command.add_argument('--limit', type=int, default=25 if name == 'sync' else None)
+            if name == 'sync':
+                scope = command.add_mutually_exclusive_group()
+                scope.add_argument('--limit', type=int, help='Maximum text requests (default 25)')
+                scope.add_argument('--full', action='store_true',
+                                   help='Reimport all matching Scene.org sources, committing only a complete run')
+            else:
+                command.add_argument('--limit', type=int)
         if name == 'seed':
             command.add_argument('--output', required=True)
     args = parser.parse_args()
@@ -388,10 +401,11 @@ def main():
         return
     if args.limit is not None and args.limit < 1:
         parser.error('--limit must be positive')
+    full = args.command == 'sync' and args.full
     try:
         files = read_listing(args.listing)
     except (URLError, ValueError, OSError, EOFError) as error:
-        if args.command != 'sync' or args.listing:
+        if args.command != 'sync' or full or args.listing:
             raise
         print(f'Scene.org listing unavailable ({error}). Keeping previous metadata.')
         return
@@ -399,13 +413,17 @@ def main():
         fetch = lambda path: (args.mirror / path.lstrip('/')).read_bytes()
     else:
         fetch = lambda path: fetch_bytes(ARCHIVE + quote(path), TEXT_LIMIT)
-    result, requests, failures, due = sync_index(index, files, fetch, args.limit, interval=0 if args.mirror else 1.1)
+    if full:
+        index = reset_import_state(index)
+    limit = (args.limit or 25) if args.command == 'sync' and not full else args.limit
+    result, requests, failures, due = sync_index(index, files, fetch, limit, interval=0 if args.mirror else 1.1)
     unsupported = sum(source.get('unparsed', False) for source in result['sceneorg']['sources'].values())
     print(f'Scene.org checked {requests} of {due} pending sources. '
           f'{failures} will be retried. {unsupported} results files use unsupported formats.')
+    if (full or args.command == 'seed') and (failures or requests < due):
+        target = 'catalogue' if full else 'seed'
+        parser.exit(1, f'Scene.org import incomplete. No {target} written.\n')
     if args.command == 'seed':
-        if failures or requests < due:
-            parser.exit(1, 'Scene.org seed incomplete. No seed written.\n')
         write_seed(args.output, result['sceneorg'])
     else:
         write_json(args.index, result)

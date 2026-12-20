@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      reimport_sceneorg:
+        description: Reimport all matching Scene.org metadata
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * *'
 
@@ -12,7 +17,7 @@ permissions:
   contents: read
 
 # Serialize production builds through deployment so each sees the last
-# published Demozoo state. Pull requests stay independent.
+# published source metadata. Pull requests stay independent.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'production' }}
   cancel-in-progress: false
@@ -20,7 +25,7 @@ concurrency:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.reimport_sceneorg && 180 || 25 }}
     env:
       SHALLOWMOD_WEB_ROOT: ${{ github.workspace }}/_site
     steps:
@@ -111,6 +116,9 @@ jobs:
       - name: Sync Scene.org party results and release notes
         if: github.event_name == 'schedule' && github.run_attempt == 1
         run: python3 tools/sceneorg.py sync --index "$RUNNER_TEMP/index.json" --limit 25
+      - name: Reimport all Scene.org metadata
+        if: github.event_name == 'workflow_dispatch' && inputs.reimport_sceneorg
+        run: python3 tools/sceneorg.py sync --index "$RUNNER_TEMP/index.json" --full
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
       - run: npm run test:browser
