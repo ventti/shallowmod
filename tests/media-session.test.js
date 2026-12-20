@@ -71,6 +71,10 @@ test('system media actions and metadata follow the active MOD', async t => {
   assert.equal(positions.at(-1).position,30.2);
   emit('state',{state:'playing'});
   assert.equal(session.playbackState,'playing');
+  player.state = 'paused';
+  player.dispatchEvent(new Event('state'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.playbackState,'paused');
   emit('state',{state:'error'});
   assert.equal(session.playbackState,'none');
 });

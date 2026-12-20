@@ -49,10 +49,11 @@ export function connectMediaSession(player) {
     publishPosition(true);
   });
 
-  player.addEventListener('state', ({detail:{state}}) => {
+  player.addEventListener('state', ({detail}) => {
+    const state = detail?.state ?? player.state;
     session.playbackState = state === 'playing' || (state === 'loading' && player.wantPlay) ? 'playing' :
       state === 'paused' || state === 'loading' ? 'paused' : 'none';
     publishPosition(true);
   });
-  player.addEventListener('time', ({detail}) => publishPosition(detail.immediate));
+  player.addEventListener('time', ({detail}) => publishPosition(detail?.immediate));
 }
