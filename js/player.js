@@ -291,8 +291,10 @@ export class Player extends EventTarget {
   toggle() { return this.wantPlay ? this.pause() : this.play(); }
   seek(seconds) {
     if (!this.duration || !Number.isFinite(seconds)) return;
-    const playing = this.wantPlay;
+    const playing = this.state === 'playing' || (this.state === 'loading' && this.wantPlay);
     this.stopSources(); this.position = this.streamPosition = Math.max(0, Math.min(this.duration, seconds)); this.streamEnd = this.duration;
+    // A seek from a paused track also cancels a resume waiting for the device.
+    if (this.state === 'paused' && this.wantPlay) this.setState('paused');
     this.emit('time', {immediate:true}); if (playing) this.start();
   }
   next(force = true) {
