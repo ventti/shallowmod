@@ -17,6 +17,7 @@ import { toBundle, parseBundle, mergeImport, fileName as dataFileName } from './
 import { confirmDialog } from './ui.js';
 import { Install, registerServiceWorker } from './install.js';
 import { trackTags, createTagIndex, formatRanking } from './tags.js';
+import { enrichFromSceneOrg, competitionResults, releaseDate } from './sceneorg.js';
 import { createCompetitionIndex, dailyCompetitionEvents, daySeed, millisecondsToNextDay } from './charts.js';
 
 const $ = id => document.getElementById(id);
@@ -112,15 +113,33 @@ function loadTrackInfo(item, retry=false) {
 }
 const bytesText = n => `${n.toLocaleString()} bytes`;
 function infoRow(label,value,mono=false) { return `<ion-item><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2${mono?' class="info-file"':''}>${esc(value)}</h2></ion-label></ion-item>`; }
+function sceneSource(label, url, body, competition = null) {
+  return `<ion-item><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2>${esc(body)}</h2><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Scene.org source</a></ion-label>${competition===null?'':`<ion-button fill="clear" slot="end" data-chart-competition="${competition}">Chart</ion-button>`}</ion-item>`;
+}
+function resultText(result) {
+  const points=result.score ? `${result.score} pts` : '';
+  return [result.party,result.name,formatRanking(result.ranking),points].filter(Boolean).join(' · ');
+}
 function moduleInfoView(item) {
   const state=trackInfo?.path===item.path?trackInfo:null, data=state?.data, header=data?.header;
   const size=data?.size || item.size;
-  const dz=item.demozoo, byline=demozooByline(dz);
+  const dz=item.demozoo, scene=item.sceneorg, byline=demozooByline(dz);
   const rows=[infoRow('Composer (Modland folder)',item.author),infoRow('File',item.path,true),
     ...(size?[infoRow('File size',bytesText(size))]:[]),
     ...(byline?[infoRow('Credits',byline)]:dz?.groups.length?[infoRow('Affiliations',dz.groups.join(' ^ '))]:[]),
-    ...(dz?.date?[infoRow('Released',dz.date)]:[]),
-    ...(dz?.competitions||[]).map(c=>{const text=[c.party,c.name,formatRanking(c.ranking)].filter(Boolean).join(' · ');return charts.competitions.has(c.id)?`<ion-item button detail="true" data-chart-competition="${c.id}"><ion-label class="ion-text-wrap"><p>Competition</p><h2>${esc(text)}</h2></ion-label></ion-item>`:infoRow('Competition',text);}),
+    ...(scene?.needsCuration?[infoRow('Metadata', 'Needs curation · sources differ')]:[]),
+    ...(dz?.date?[infoRow(scene?.dates.length?'Released (DemoZoo)':'Released',dz.date)]:[]),
+    ...(scene?.dates??[]).map(d=>sceneSource('Released (Scene.org)',d.url,d.value)),
+    ...(dz?.competitions??[]).map(c=>{
+      const label=scene?.results.length?'Competition (DemoZoo)':'Competition';
+      const text=scene?.results.length?resultText(c):[c.party,c.name,formatRanking(c.ranking)].filter(Boolean).join(' · ');
+      return charts.competitions.has(c.id)?`<ion-item button detail="true" data-chart-competition="${c.id}"><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2>${esc(text)}</h2></ion-label></ion-item>`:infoRow(label,text);
+    }),
+    ...(scene?.results??[]).map(c=>{
+      const event=c.event_end&&c.event_end!==c.event_date?`${c.event_date} to ${c.event_end}`:c.event_date;
+      const dates=event?.length>4?` · Party dates ${event}`:'';
+      return sceneSource('Competition (Scene.org)',c.url,resultText(c)+dates,charts.competitions.has(c.id)?c.id:null);
+    }),
     ...(dz?[`<ion-item><ion-label class="ion-text-wrap"><p>Source</p><a href="https://demozoo.org/music/${dz.id}/" target="_blank" rel="noopener noreferrer" aria-label="View song information source (opens in a new tab)">View source</a></ion-label></ion-item>`]:[]),
     ...(header?[infoRow('Title in module',header.title||'Untitled'),infoRow('Format',`4-channel MOD (${header.signature})`),infoRow('Song length',`${header.positions} ${header.positions===1?'position':'positions'}`),infoRow('Patterns used',header.patterns)]:[])].join('');
   let content='';
@@ -155,9 +174,9 @@ async function showComposerName(handle, target, count) {
     if(view==='composer'&&composer===handle&&target.isConnected)target.textContent=`${name} · ${tuneCount(count)}`;
   } catch { /* Names are optional; retain the usual composer page. */ }
 }
-function trackSubtitle(item) { return [displayCredit(item),item.demozoo?.date].filter(Boolean).join(' · '); }
+function trackSubtitle(item) { return [displayCredit(item),releaseDate(item)].filter(Boolean).join(' · '); }
 function trackRow(item,index,reorder=false,composerShortcut=false,ranking=undefined) {
-  const credit=displayCredit(item), date=item.demozoo?.date;
+  const credit=displayCredit(item), date=releaseDate(item);
   const subtitle=composerShortcut?`<a href="#" class="track-composer-link" data-search-composer="${index}" aria-label="${esc(credit+', open Modland composer directory '+item.author)}">${esc(credit)}</a>${date?` · ${esc(date)}`:''}`:esc(trackSubtitle(item));
   const tags=trackTags(item), sub=tags.length?`<p class="row-sub"><span class="row-subtitle">${subtitle}</span><span class="row-tags">${tags.map(t=>`<span class="row-tag">${esc(t.label)}</span>`).join('')}</span></p>`:`<p>${subtitle}</p>`;
   const rank=ranking===undefined?'':`<ion-note slot="start" class="chart-rank" title="${esc(ranking?formatRanking(ranking):'No recorded placing')}" aria-label="${esc(ranking?`Placing ${formatRanking(ranking)}`:'No recorded placing')}">${esc(ranking?formatRanking(ranking):'—')}</ion-note>`;
@@ -330,7 +349,7 @@ function render() {
     $('view').innerHTML=playButtons('<ion-button fill="clear" data-save-list>Save as Playlist</ion-button>')+`<p class="result-count">${esc(generated==='Recently played'?'The modules you played last on this device':generated==='Your most played'?'Your 50 most played modules on this device':mix?.sub||'')}</p>`+rows;
   } else if(view==='track') {
     if(!trackItem) $('view').innerHTML='<div class="empty"><p>This module is not in the Modland index.</p></div>';
-    else {loadTrackInfo(trackItem);$('view').innerHTML=`<section class="composer-head">${thumb(trackItem,'thumb tune-cover')}<h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta"><a href="#" data-track-author aria-label="${esc(displayCredit(trackItem)+', open Modland composer folder '+trackItem.author)}">${esc(displayCredit(trackItem))}</a>${trackItem.demozoo?.date?` · ${esc(trackItem.demozoo.date)}`:''}</p><div class="playlist-head composer-actions"><ion-button data-track-play><ion-icon slot="start" name="play"></ion-icon>Play</ion-button><ion-button data-track-folder fill="clear"><ion-icon slot="start" name="folder-outline"></ion-icon>Folder</ion-button><ion-button data-track-share fill="clear"><ion-icon slot="start" name="share-outline"></ion-icon>Share</ion-button></div><div class="np-tags">${trackTags(trackItem).map(t=>tagChip(t)).join('')}</div></section>${moduleInfoView(trackItem)}`;}
+    else {loadTrackInfo(trackItem);$('view').innerHTML=`<section class="composer-head">${thumb(trackItem,'thumb tune-cover')}<h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta"><a href="#" data-track-author aria-label="${esc(displayCredit(trackItem)+', open Modland composer folder '+trackItem.author)}">${esc(displayCredit(trackItem))}</a>${releaseDate(trackItem)?` · ${esc(releaseDate(trackItem))}`:''}</p><div class="playlist-head composer-actions"><ion-button data-track-play><ion-icon slot="start" name="play"></ion-icon>Play</ion-button><ion-button data-track-folder fill="clear"><ion-icon slot="start" name="folder-outline"></ion-icon>Folder</ion-button><ion-button data-track-share fill="clear"><ion-icon slot="start" name="share-outline"></ion-icon>Share</ion-button></div><div class="np-tags">${trackTags(trackItem).map(t=>tagChip(t)).join('')}</div></section>${moduleInfoView(trackItem)}`;}
   } else if(view==='settings') {
     if(settingsPage==='Sound') {
       $('view').innerHTML=`<div class="settings-container sound-content"><h3 class="sound-section">Amiga model</h3><ion-list inset><ion-item lines="none"><ion-segment id="sound-model" data-setting="engine" value="${sound.model}" aria-label="Amiga sound model"><ion-segment-button value="A500"><ion-label>A500</ion-label></ion-segment-button><ion-segment-button value="A1200"><ion-label>A1200</ion-label></ion-segment-button></ion-segment></ion-item></ion-list><p class="sound-note">A500 adds the fixed output filter. Both models follow the module’s LED filter commands.</p><h3 class="sound-section">Post-stereo mix</h3><ion-list inset><ion-item lines="none"><ion-range id="sound-mix" min="0" max="100" step="1" value="${sound.mix}" aria-label="Post-stereo mix"><div slot="label">Mix <span class="range-value" id="sound-mix-value">${sound.mix}%</span></div></ion-range></ion-item></ion-list><p class="sound-note">0% is original stereo; 100% mixes both channels to mono.</p><ion-list inset><ion-item button detail="false" id="sound-reset" lines="none" ${sound.model===DEFAULT_MODEL&&sound.mix===DEFAULT_MIX?'disabled':''}><ion-label color="primary">Reset to Default</ion-label></ion-item></ion-list></div>`;
@@ -513,10 +532,12 @@ async function loadIndex() {
   try {
     const response=await fetch('data/index.json');if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const data=await response.json();
-    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>{
-      const t=metadata(path,size,dz), byline=demozooByline(t.demozoo);
-      t.search=norm([t.title,t.author,t.path,byline,byline.replace(/\s*([/+^])\s*/g,'$1'),...(t.demozoo?.authors||[]),...(t.demozoo?.groups||[]),t.demozoo?.date,...trackTags(t).map(t=>t.label),...(t.demozoo?.competitions||[]).flatMap(c=>[c.party,c.name,formatRanking(c.ranking)])].filter(Boolean).join(' '));return t;
-    });
+    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>metadata(path,size,dz));
+    enrichFromSceneOrg(tracks,data.sceneorg);
+    for(const t of tracks){
+      const byline=demozooByline(t.demozoo);
+      t.search=norm([t.title,t.author,t.path,byline,byline.replace(/\s*([/+^])\s*/g,'$1'),...(t.demozoo?.authors||[]),...(t.demozoo?.groups||[]),releaseDate(t),...trackTags(t).map(t=>t.label),...competitionResults(t).flatMap(c=>[c.party,c.name,formatRanking(c.ranking)])].filter(Boolean).join(' '));
+    }
     browseIndex=createBrowseIndex(tracks);
     byTag=createTagIndex(tracks);
     charts=createCompetitionIndex(tracks);

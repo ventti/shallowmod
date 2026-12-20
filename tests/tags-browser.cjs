@@ -39,6 +39,36 @@ async function rotationChecks(browser,url,errors,phone){
   await page.clock.setSystemTime(new Date('2026-12-21T12:00:00Z'));await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.waitForFunction(old=>{const current=[...document.querySelectorAll('.chart-shelf [data-chart-event]')].map(el=>Number(el.dataset.chartEvent));return current.length===7&&current.some((id,i)=>id!==old[i]);},next);
  }finally{await page.close();}
 }
+async function sceneOrgChecks(browser,url,errors,phone){
+ const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
+ page.on('pageerror',error=>errors.push(error.message));
+ const track=fixture.tracks[1], module='/parties/2026/evoke26/tracked-music/that_meme_again.mod';
+ const entry={path:track[0],size:track[1],archive:module};
+ const source='/parties/2026/evoke26/info/results.txt';
+ const result={...comp,id:90001,party_id:90002,ranking:'1',position:1,score:'300'};
+ const index={tracks:[track],sceneorg:{version:1,sources:{
+  [source]:{entries:[{...entry,result}]},
+  [module.replace('.mod','.nfo')]:{entries:[{...entry,dates:['2026-08-23']}]}
+ }}};
+ try{
+  await page.route('**/data/index.json',route=>route.fulfill({json:index}));
+  await page.route('https://modland.com/pub/modules/**',route=>route.fulfill({status:404}));
+  await page.goto(url+'#/track/'+track[0].split('/').map(encodeURIComponent).join('/'));
+  await page.getByText('Needs curation · sources differ',{exact:true}).waitFor();
+  const detail=page.locator('.track-info');
+  assert.match(await detail.innerText(),/Released \(DemoZoo\)\s+2026-08-22/);
+  assert.match(await detail.innerText(),/Released \(Scene.org\)\s+2026-08-23/);
+  assert.match(await detail.innerText(),/Competition \(DemoZoo\)\s+.*2nd/);
+  assert.match(await detail.innerText(),/Competition \(Scene.org\)\s+.*1st/);
+  assert.equal(await detail.getByRole('link',{name:'Scene.org source'}).last().getAttribute('href'),
+    'https://files.scene.org/view'+source);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const chart=detail.getByRole('button',{name:'Chart'});
+  if(phone)await chart.tap();else{await chart.focus();await page.keyboard.press('Enter');}
+  await page.locator('.chart-rank').waitFor();
+  assert.equal(await page.locator('.chart-rank').innerText(),'2nd');
+ }finally{await page.close();}
+}
 async function main(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`,browser=await chromium.launch({executablePath:executable,headless:true,args:['--autoplay-policy=no-user-gesture-required']}),errors=[];
  try{for(const phone of [true,false]){
@@ -92,6 +122,7 @@ async function main(){
   assert.equal(await small.locator('.chart-shelf [data-chart-event]').count(),count===6?1:0);assert(await small.locator('[data-all-events]').isVisible());
   await small.locator('[data-all-events]').click();await small.locator('[data-event-decade="1980"]').click();await small.locator('[data-event-year="1981"]').click();assert(await small.locator('#event-results [data-chart-event="20000"]').isVisible());await small.close();
  }
+ await sceneOrgChecks(browser,url,errors,true);await sceneOrgChecks(browser,url,errors,false);
  await rotationChecks(browser,url,errors,true);await rotationChecks(browser,url,errors,false);
  assert.deepEqual(errors,[]);console.log('Daily competition selection, decades, years, tags, playback, keyboard and navigation passed on phone and desktop.');
  }finally{await browser.close();server.closeAllConnections();server.close();}

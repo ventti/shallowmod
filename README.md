@@ -33,6 +33,22 @@ python3 tools/build_index.py --zip /path/to/allmods.zip
 
 The builder reads `allmods.txt` and retains `.mod` paths below `Protracker/` and their byte sizes. The app prefers a matched Demozoo title and falls back to the filename; it retains the Modland composer folder for browsing and navigation. `tools/demozoo.py prepare` adds the local Demozoo seed or preserves metadata from a previous deployment. Neither tool downloads music. The 2026-12-16 live rebuild produced 80,873 entries (3,829,120 bytes) in **0.73 seconds wall-clock**, including the download on this machine. Times depend on network speed. If Python's macOS certificate bundle is missing, the builder falls back to system `curl`, with TLS verification still enabled.
 
+## Scene.org party results
+
+Scene.org fills gaps in DemoZoo competition results and release dates. Song info links to the original results and release notes. If sources give different dates, results or party attributions, Song info shows both with **Needs curation**. Charts keep DemoZoo placings where present and fill empty placings when Scene.org results agree.
+
+The importer reads the [Scene.org compressed file listing](https://ftp.scene.org/ls-lR.gz). It joins loose MODs in music competition folders to Modland by file size and normalized filename or title, and requires a unique title and credit match in the organizer's results. It supports plain and column-based results. ZIP and RAR entries, ambiguous matches and unrecognized results layouts are skipped. Explicit release dates come from corroborated same-name release notes. Party dates are displayed separately, and archive file timestamps are used only to detect changes.
+
+To generate and preview a one-time seed, prepare the DemoZoo index above, then run these commands.
+
+```sh
+python3 tools/sceneorg.py seed --index /tmp/shallowmod-index.json --output /tmp/sceneorg-seed.json.gz
+python3 tools/sceneorg.py prepare --index /tmp/shallowmod-index.json --seed /tmp/sceneorg-seed.json.gz
+python3 tools/build_site.py --index /tmp/shallowmod-index.json
+```
+
+For offline import, pass `--listing /path/to/ls-lR.gz --mirror /path/to/pub`. The optional `data/sceneorg-seed.json.gz` bootstraps production. Production can also build the catalogue incrementally from the daily sync. Sync compares source file sizes and timestamps and rechecks affected matches, with up to 25 text requests per scheduled run. It preserves prior records through temporary download failures. The importer downloads metadata only.
+
 ## Using the player
 
 Tap a result to play it and queue its list, or tap its composer in search results to open the corresponding Modland composer folder. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse groups Modland's Protracker composer folders by first letter (0–9 & other, A–Z); the groups are made by ShallowMOD and do not change archive paths. Nested folders remain available. The mini-player opens Now Playing on phones; on desktop it is a side panel. The browser and home-screen icons use ShallowSID’s logo shape with an Amiga-inspired rainbow. Settings includes A500/A1200 sound models, a post-stereo mix slider, ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. Repeat-one lets naturally looping modules continue through their tracker loop without restarting the emulator; repeat-all does the same when the queue contains one module, otherwise it repeats the queue. The time display wraps to the detected loop start. F00 is an explicit stop, so repeating a single module restarts it from the already loaded file. The retry button appears when an archive download or replay fails.

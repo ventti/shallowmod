@@ -1,3 +1,5 @@
+import { competitionResults } from './sceneorg.js';
+
 // Historical competition charts, built from the catalogue's recorded results.
 // A chart contains only indexed modules; position is used for ordering, while
 // the source's ranking text is shown without renumbering incomplete results.
@@ -15,7 +17,7 @@ export function eventYear(value) {
 
 export function createCompetitionIndex(tracks) {
   const events = new Map(), competitions = new Map();
-  for (const item of tracks) for (const result of item?.demozoo?.competitions || []) {
+  for (const item of tracks) for (const result of competitionResults(item)) {
     const existing = competitions.get(result.id);
     if (existing && existing.eventId !== result.party_id) continue;
     if (!events.has(result.party_id)) events.set(result.party_id, {id:result.party_id, name:result.party, competitions:new Map(), paths:new Set(), years:new Set(), unknownDate:false});
