@@ -21,3 +21,17 @@ test('ignores invalid imported tags and competition objects',()=>{
 test('formats numeric placings with ordinal suffixes and keeps other results',()=>{
   for(const [value,expected] of Object.entries({'1':'1st','2':'2nd','3':'3rd','4':'4th','11':'11th','12':'12th','13':'13th','21':'21st','22':'22nd','23':'23rd','111':'111th','121':'121st','1-3':'1-3','DQ':'DQ'})) assert.equal(formatRanking(value),expected);
 });
+
+test('indexes Mod Archive genres and uses archive titles as a fallback',()=>{
+  const archive={id:100,size:2108,title:'Archive title',genre:'Chiptune'};
+  const demo={id:5,title:'Demozoo title',tags:['chip']};
+  const both=metadata('Protracker/A/first.mod',2108,demo,archive);
+  const only=metadata('Protracker/B/second.mod',2108,null,archive);
+  const stale=metadata('Protracker/A/first.mod',2110,null,archive);
+  assert.equal(both.title,'Demozoo title');
+  assert.equal(only.title,'Archive title');
+  assert.equal(stale.title,'first');
+  assert.deepEqual(trackTags(stale),[]);
+  assert.deepEqual(createTagIndex([both,only]).get('genre:Chiptune').items,[both,only]);
+  assert.deepEqual(trackTags(both).map(tag=>tag.id),['tag:chip','genre:Chiptune']);
+});

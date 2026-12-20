@@ -38,11 +38,15 @@ jobs:
       # Rebuild only metadata. MOD files are downloaded directly by users from Modland.
       - name: Refresh Modland catalogue
         run: python3 tools/build_index.py --output "$RUNNER_TEMP/index.json"
+      - name: Read the last published catalogue
+        run: >-
+          curl --fail --silent --show-error --location --max-time 40 --max-filesize 67108864
+          https://shallowmod.web.app/data/index.json --output "$RUNNER_TEMP/previous-index.json"
       - name: Preserve Demozoo metadata from the deployed catalogue
         run: >-
           python3 tools/demozoo.py prepare
           --index "$RUNNER_TEMP/index.json" --seed data/demozoo-seed.json.gz
-          --previous-url https://shallowmod.web.app/data/index.json
+          --previous "$RUNNER_TEMP/previous-index.json"
           --min-tracks 50000 --output "$RUNNER_TEMP/index.json"
       - name: Apply Demozoo metadata exclusions
         run: >-
@@ -100,6 +104,15 @@ jobs:
           python3 tools/composer_names.py prepare --index "$RUNNER_TEMP/index.json"
           --previous "$RUNNER_TEMP/composers.json" --exclusions data/composer-exclusions.json
           --output "$RUNNER_TEMP/composers.json"
+      - name: Preserve Mod Archive metadata from the deployed catalogue
+        run: >-
+          python3 tools/modarchive.py prepare --index "$RUNNER_TEMP/index.json"
+          --previous "$RUNNER_TEMP/previous-index.json" --min-tracks 50000
+      - name: Sync Mod Archive metadata and genres
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          MODARCHIVE_API_KEY: ${{ secrets.MODARCHIVE_API_KEY }}
+        run: python3 tools/modarchive.py sync --index "$RUNNER_TEMP/index.json"
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
       - run: npm run test:browser

@@ -17,7 +17,10 @@ const long='unbroken'.repeat(28),fixture={tracks:[
  ['Protracker/Other/plain.mod',2108],
  ...Array.from({length:105},(_,i)=>[`Protracker/Extra/song-${i}.mod`,2108,{id:1000+i,title:`Extra ${i}`,authors:['Extra'],groups:[],tags:[],competitions:[{id:1000+i,party_id:10000+i,party:`Event 1980 ${String(i).padStart(3,'0')}`,name:'Music',position:1,ranking:'1',event_date:'1980'}]}]),
  ...[1981,1991,2001,2011,2021,2022,2023,2024].flatMap((year,i)=>Array.from({length:6},(_,j)=>[`Protracker/Featured/event-${i}-song-${j}.mod`,2108,{id:30000+i*6+j,title:`Featured ${i} ${j}`,authors:['Featured'],groups:[],tags:[],competitions:[{id:20000+i,party_id:20000+i,party:`Featured Event ${year}`,name:'Music',position:j+1,ranking:String(j+1),event_date:String(year)}]}]))
-]};
+],modarchive:{records:{
+ 'Protracker/Virgill/that meme again.mod':{id:100,size:2108,title:'Alternate archive title',genre:'Chiptune'},
+ 'Protracker/Other/plain.mod':{id:101,size:2108,title:'Archive Only Title',genre:'Chiptune'}
+}}};
 const mod=Buffer.alloc(1084+1024);mod.write('M.K.',1080);mod[950]=1;mod[1084+63*16+2]=15;
 async function rotationChecks(browser,url,errors,phone){
  const page=await browser.newPage({timezoneId:'UTC',viewport:phone?{width:390,height:844}:{width:1440,height:900},hasTouch:phone,isMobile:phone});page.on('pageerror',e=>errors.push(e.message));
@@ -49,10 +52,20 @@ async function main(){
   const placement=await page.locator('.chart-heading').evaluate(el=>{const heading=el.querySelector('h2').getBoundingClientRect(),action=el.querySelector('[data-all-events]').getBoundingClientRect();return {gap:action.left-heading.right,centerOffset:Math.abs((heading.top+heading.bottom-action.top-action.bottom)/2)};});assert(placement.gap>=0&&placement.gap<=24);assert(placement.centerOffset<2);
   assert.equal(await page.locator('[data-open-tag^="event:"],[data-open-tag^="competition:"],[data-open-tag^="placing:"]').count(),0);
   const firstCard=page.locator('.chart-shelf [data-chart-event]').first(),firstEvent=await firstCard.locator('.shelf-title').innerText();await firstCard.click();assert.equal(await page.locator('.composer-name').innerText(),firstEvent);await page.click('#back');
+  await page.locator('ion-searchbar input').fill('#chiptune');
+  const genre=page.locator('#view [data-open-tag="genre:Chiptune"]');
+  await genre.waitFor();
+  if(phone)await genre.tap();else{await genre.focus();await page.keyboard.press('Enter');}
+  assert.equal(await page.locator('.composer-name').innerText(),'Chiptune');
+  assert.match(await page.locator('.composer-meta').innerText(),/Mod Archive genres/);
+  assert.deepEqual((await page.locator('#view [data-track] h2').allTextContents()).sort(),['Archive Only Title','That Meme Again']);
+  await page.click('#back');
   await page.locator('ion-searchbar input').fill('that meme again');await page.waitForFunction(()=>document.querySelector('[data-track] h2')?.textContent==='That Meme Again');
   assert.match(await page.locator('[data-track]').first().innerText(),/2026-08-22/);assert.equal(await page.locator('[data-track] img').count(),0);assert.equal(await page.locator('[data-search-composer]').innerText(),'Virgill / Alcatraz ^ Haujobb');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.locator('[data-menu]').first().click();await page.locator('ion-action-sheet').last().getByText('Song info',{exact:true}).click();await page.locator('[data-track-play]').waitFor();
   assert.match(await page.locator('#view').innerText(),/Evoke 2026 · Tracked Music – Head-Noddin‘ Beats · 2nd/);assert.match(await page.locator('#view').innerText(),/2026-08-22/);assert.doesNotMatch(await page.locator('#view').innerText(),/Demozoo/);assert.equal(await page.locator('.composer-head img[src="x"]').count(),0);assert.equal(await page.locator('.composer-head [data-open-tag^="event:"]').count(),0);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await page.getByRole('link',{name:/View on The Mod Archive/}).getAttribute('href'),
+    'https://modarchive.org/index.php?request=view_by_moduleid&query=100');
   await page.locator('[data-chart-competition="21147"]').click();assert.equal(await page.locator('.composer-name').innerText(),comp.name);assert.match(await page.locator('.composer-meta').innerText(),/Evoke 2026 · 3 modules/);assert.match(await page.locator('#view').innerText(),/placings are not renumbered/);
   assert.deepEqual(await page.locator('#view [data-track] h2').allTextContents(),['That Meme Again','Other Song','No Placing']);assert.deepEqual(await page.locator('#view .chart-rank').allTextContents(),['2nd','3rd','—']);assert.equal(await page.locator('#view .chart-rank').last().getAttribute('aria-label'),'No recorded placing');assert.equal(await page.evaluate(()=>shallowmod.player.current),null);
   await page.screenshot({path:phone?'/tmp/shallowmod-chart-phone.png':'/tmp/shallowmod-chart-desktop.png'});

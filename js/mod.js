@@ -6,9 +6,14 @@ export function archiveURL(path) {
 export function isArchivePath(path) {
   return typeof path === 'string' && path.startsWith('Protracker/') && path.toLowerCase().endsWith('.mod') && path.split('/').length >= 3 && path.split('/').every(p => p && p !== '.' && p !== '..');
 }
-export function metadata(path, size = 0, dz = null) {
+export function metadata(path, size = 0, dz = null, ma = null) {
   const parts = path.split('/');
   const item = { path, size, title: parts.at(-1).replace(/\.mod$/i, ''), author: parts[1], dir: parts.slice(0, -1).join('/') };
+  if (ma && Number.isSafeInteger(ma.id) && ma.id > 0 && ma.size === size) {
+    const clean = value => typeof value === 'string' ? value.trim().slice(0, 255) : '';
+    item.modarchive = {id:ma.id, title:clean(ma.title), genre:clean(ma.genre)};
+    if (item.modarchive.title) item.title = item.modarchive.title;
+  }
   if (dz && Number.isSafeInteger(dz.id) && dz.id > 0) {
     item.demozoo = {id:dz.id, title:typeof dz.title==='string'?dz.title.trim():'',
       authors:Array.isArray(dz.authors)?dz.authors.filter(a=>typeof a==='string'):[],

@@ -115,13 +115,14 @@ function infoRow(label,value,mono=false) { return `<ion-item><ion-label class="i
 function moduleInfoView(item) {
   const state=trackInfo?.path===item.path?trackInfo:null, data=state?.data, header=data?.header;
   const size=data?.size || item.size;
-  const dz=item.demozoo, byline=demozooByline(dz);
+  const dz=item.demozoo, ma=item.modarchive, byline=demozooByline(dz);
   const rows=[infoRow('Composer (Modland folder)',item.author),infoRow('File',item.path,true),
     ...(size?[infoRow('File size',bytesText(size))]:[]),
     ...(byline?[infoRow('Credits',byline)]:dz?.groups.length?[infoRow('Affiliations',dz.groups.join(' ^ '))]:[]),
     ...(dz?.date?[infoRow('Released',dz.date)]:[]),
     ...(dz?.competitions||[]).map(c=>{const text=[c.party,c.name,formatRanking(c.ranking)].filter(Boolean).join(' · ');return charts.competitions.has(c.id)?`<ion-item button detail="true" data-chart-competition="${c.id}"><ion-label class="ion-text-wrap"><p>Competition</p><h2>${esc(text)}</h2></ion-label></ion-item>`:infoRow('Competition',text);}),
     ...(dz?[`<ion-item><ion-label class="ion-text-wrap"><p>Source</p><a href="https://demozoo.org/music/${dz.id}/" target="_blank" rel="noopener noreferrer" aria-label="View song information source (opens in a new tab)">View source</a></ion-label></ion-item>`]:[]),
+    ...(ma?[`<ion-item><ion-label class="ion-text-wrap"><p>Source</p><a href="https://modarchive.org/index.php?request=view_by_moduleid&amp;query=${ma.id}" target="_blank" rel="noopener noreferrer" aria-label="View on The Mod Archive (opens in a new tab)">The Mod Archive</a></ion-label></ion-item>`]:[]),
     ...(header?[infoRow('Title in module',header.title||'Untitled'),infoRow('Format',`4-channel MOD (${header.signature})`),infoRow('Song length',`${header.positions} ${header.positions===1?'position':'positions'}`),infoRow('Patterns used',header.patterns)]:[])].join('');
   let content='';
   if(state?.status==='loading') content='<div class="info-loading" role="status" aria-live="polite"><ion-spinner name="crescent"></ion-spinner><span>Loading module information…</span></div>';
@@ -514,7 +515,7 @@ async function loadIndex() {
     const response=await fetch('data/index.json');if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const data=await response.json();
     tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>{
-      const t=metadata(path,size,dz), byline=demozooByline(t.demozoo);
+      const t=metadata(path,size,dz,data.modarchive?.records?.[path]), byline=demozooByline(t.demozoo);
       t.search=norm([t.title,t.author,t.path,byline,byline.replace(/\s*([/+^])\s*/g,'$1'),...(t.demozoo?.authors||[]),...(t.demozoo?.groups||[]),t.demozoo?.date,...trackTags(t).map(t=>t.label),...(t.demozoo?.competitions||[]).flatMap(c=>[c.party,c.name,formatRanking(c.ranking)])].filter(Boolean).join(' '));return t;
     });
     browseIndex=createBrowseIndex(tracks);

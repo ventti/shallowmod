@@ -33,6 +33,28 @@ python3 tools/build_index.py --zip /path/to/allmods.zip
 
 The builder reads `allmods.txt` and retains `.mod` paths below `Protracker/` and their byte sizes. The app prefers a matched Demozoo title and falls back to the filename; it retains the Modland composer folder for browsing and navigation. `tools/demozoo.py prepare` adds the local Demozoo seed or preserves metadata from a previous deployment. Neither tool downloads music. The 2026-12-16 live rebuild produced 80,873 entries (3,829,120 bytes) in **0.73 seconds wall-clock**, including the download on this machine. Times depend on network speed. If Python's macOS certificate bundle is missing, the builder falls back to system `curl`, with TLS verification still enabled.
 
+## Mod Archive metadata
+
+ShallowMOD can enrich its Modland catalogue with Mod Archive titles, genres and source links. Open a genre from the existing tag chips or search for it with `#`. A Demozoo title takes precedence when both sources supply one. Playback still uses the original Modland path.
+
+For the one-time import, provide a metadata CSV with the header used by [marchive-open-db](https://github.com/vivyir/marchive-open-db). That community snapshot dates to 2021 and can be assembled locally with its `db/compiler.sh`. A current export with that header and integer byte sizes also works. Confirm the snapshot's redistribution terms before publishing a generated seed. To preview locally, prepare the Demozoo index above first, then run:
+
+```sh
+python3 tools/modarchive.py seed --index /tmp/shallowmod-index.json --csv /path/to/fulldb.csv --output /tmp/modarchive-seed.json.gz
+python3 tools/modarchive.py prepare --index /tmp/shallowmod-index.json --seed /tmp/modarchive-seed.json.gz
+python3 tools/build_site.py --index /tmp/shallowmod-index.json
+```
+
+The import matches four-channel MODs by case-insensitive filename and size. Rounded CSV sizes also need a matching title from the filename or Demozoo. Ambiguous matches are left out. A match is based on metadata and does not compare the underlying song bytes.
+
+For production, an optional `data/modarchive-seed.json.gz` bootstraps the published index. Subsequent builds carry the previous metadata forward and queue newly added or resized Modland paths. Add `MODARCHIVE_API_KEY` as a GitHub Actions secret to enable scheduled refreshes through the [Mod Archive XML API](https://modarchive.org/index.php?xml-api). The daily run checks the Mod Archive uploads RSS feed and uses up to 20 API requests to look up uploads, check new Modland paths, and rotate through existing paths to refresh metadata. The last completed lookup and any unfinished pagination carry forward in the published index. Mod Archive API errors pause the run and retry on the next schedule. The importer and sync fetch metadata only.
+
+For a local API check, export `MODARCHIVE_API_KEY` in your shell and run:
+
+```sh
+python3 tools/modarchive.py sync --index /tmp/shallowmod-index.json --limit 1
+```
+
 ## Using the player
 
 Tap a result to play it and queue its list, or tap its composer in search results to open the corresponding Modland composer folder. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse groups Modland's Protracker composer folders by first letter (0–9 & other, A–Z); the groups are made by ShallowMOD and do not change archive paths. Nested folders remain available. The mini-player opens Now Playing on phones; on desktop it is a side panel. The browser and home-screen icons use ShallowSID’s logo shape with an Amiga-inspired rainbow. Settings includes A500/A1200 sound models, a post-stereo mix slider, ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform fills in as audio is rendered. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. Repeat-one lets naturally looping modules continue through their tracker loop without restarting the emulator; repeat-all does the same when the queue contains one module, otherwise it repeats the queue. The time display wraps to the detected loop start. F00 is an explicit stop, so repeating a single module restarts it from the already loaded file. The retry button appears when an archive download or replay fails.
