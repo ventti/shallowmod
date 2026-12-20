@@ -31,6 +31,7 @@ async function checkMediaSession(browser,url,item,fixture,useStream,errors){
   await page.waitForFunction(()=>shallowmod.player.state==='playing'&&navigator.mediaSession.metadata?.artwork.length);
   assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.title),item.title);
   assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.artist),item.author);
+  await page.waitForFunction(()=>!shallowmod.player.sessionAudio.paused);
   assert.equal(await page.evaluate(()=>Boolean(shallowmod.player.sessionAudio.srcObject)),useStream);
   assert.equal(await page.evaluate(()=>navigator.audioSession?.type),useStream?'playback':undefined);
 
