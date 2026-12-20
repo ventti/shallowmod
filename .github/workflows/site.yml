@@ -161,13 +161,35 @@ jobs:
           PY
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
+      - name: Run sound browser diagnostics
+        id: sound_diagnostics
+        shell: bash
+        run: |
+          status=0
+          npm run test:sound-browser > "$RUNNER_TEMP/sound-browser.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/sound-browser.log"
+          if [[ "$status" != 0 ]]; then
+            node --input-type=module - "$RUNNER_TEMP/sound-browser.log" <<'JS' >> "$GITHUB_OUTPUT"
+            import {readFileSync} from 'node:fs';
+            const output=readFileSync(process.argv[2],'utf8').replace(/\x1b\[[0-9;]*m/g,'');
+            const lines=output.split('\n').filter(line=>/Error|Timeout|sound-browser\.cjs:\d+:\d+|[+-]\s+(true|false|\d+)/.test(line));
+            const diagnostic=lines.slice(0,8).join(' ').replace(/.*tests\/sound-browser\.cjs:(\d+:\d+)/, (_text,line)=>lines[0]+' @'+line);
+            console.log('failure='+Buffer.from(diagnostic.slice(0,160)||'Unknown browser failure').toString('base64url'));
+            JS
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.sound_diagnostics.outputs.failure != ''
+        with:
+          name: sound-test-${{ steps.sound_diagnostics.outputs.failure }}
+          path: ${{ runner.temp }}/sound-browser.log
+          retention-days: 1
       - run: npm run test:browser
       - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
       - run: npm run test:composer-browser
       - run: npm run test:tags-browser
-      - run: npm run test:sound-browser
       - run: npm run test:repeat-browser
       - run: npm run test:sync-browser
       - run: npm install --global firebase-tools@15.31.0 --no-audit --no-fund
