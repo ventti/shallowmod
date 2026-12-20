@@ -15,7 +15,7 @@ export function metadata(path, size = 0, dz = null) {
       groups:Array.isArray(dz.groups)?dz.groups.filter(g=>typeof g==='string'):[],
       date:typeof dz.date==='string'?dz.date:'',
       tags:Array.isArray(dz.tags)?dz.tags.filter(t=>typeof t==='string'&&t.trim()&&t.length<=255):[],
-      competitions:Array.isArray(dz.competitions)?dz.competitions.filter(c=>c&&Number.isSafeInteger(c.id)&&c.id>0&&Number.isSafeInteger(c.party_id)&&c.party_id>0&&typeof c.party==='string'&&c.party.length<=255&&typeof c.name==='string'&&c.name.length<=255&&typeof c.ranking==='string'&&c.ranking.length<=32).map(c=>({id:c.id,party_id:c.party_id,party:c.party,name:c.name,ranking:c.ranking,position:Number.isSafeInteger(c.position)?c.position:null,...(Object.prototype.hasOwnProperty.call(c,'event_date')?{event_date:c.event_date}: {})})):[]};
+      competitions:Array.isArray(dz.competitions)?dz.competitions.filter(c=>c&&Number.isSafeInteger(c.id)&&c.id>0&&Number.isSafeInteger(c.party_id)&&c.party_id>0&&typeof c.party==='string'&&c.party.length<=255&&typeof c.name==='string'&&c.name.length<=255&&typeof c.ranking==='string'&&c.ranking.length<=32).map(c=>({id:c.id,party_id:c.party_id,party:c.party,name:c.name,ranking:c.ranking,...(typeof c.score==='string'?{score:c.score}:{}),position:Number.isSafeInteger(c.position)?c.position:null,...(Object.prototype.hasOwnProperty.call(c,'event_date')?{event_date:c.event_date}: {})})):[]};
     if (item.demozoo.title) item.title = item.demozoo.title;
   }
   return item;

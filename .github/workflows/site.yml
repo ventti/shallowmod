@@ -4,7 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+    inputs:
+      reimport_sceneorg:
+        description: Reimport all matching Scene.org metadata
+        type: boolean
+        default: false
   schedule:
     - cron: '17 3 * * *'
 
@@ -12,15 +18,18 @@ permissions:
   contents: read
 
 # Serialize production builds through deployment so each sees the last
-# published Demozoo state. Pull requests stay independent.
+# published source metadata. Pull requests stay independent.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'production' }}
   cancel-in-progress: false
 
 jobs:
   test-and-build:
+    if: github.event.action != 'labeled' || github.event.label.name == 'sceneorg-full-import'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ (github.event_name == 'push' || inputs.reimport_sceneorg || contains(github.event.pull_request.labels.*.name, 'sceneorg-full-import')) && 180 || 25 }}
+    outputs:
+      full_sceneorg: ${{ steps.sceneorg_mode.outputs.full }}
     env:
       SHALLOWMOD_WEB_ROOT: ${{ github.workspace }}/_site
     steps:
@@ -38,11 +47,15 @@ jobs:
       # Rebuild only metadata. MOD files are downloaded directly by users from Modland.
       - name: Refresh Modland catalogue
         run: python3 tools/build_index.py --output "$RUNNER_TEMP/index.json"
+      - name: Read the last published catalogue
+        run: >-
+          curl --fail --silent --show-error --location --max-time 40 --max-filesize 67108864
+          https://shallowmod.web.app/data/index.json --output "$RUNNER_TEMP/previous-index.json"
       - name: Preserve Demozoo metadata from the deployed catalogue
         run: >-
           python3 tools/demozoo.py prepare
           --index "$RUNNER_TEMP/index.json" --seed data/demozoo-seed.json.gz
-          --previous-url https://shallowmod.web.app/data/index.json
+          --previous "$RUNNER_TEMP/previous-index.json"
           --min-tracks 50000 --output "$RUNNER_TEMP/index.json"
       - name: Apply Demozoo metadata exclusions
         run: >-
@@ -100,6 +113,52 @@ jobs:
           python3 tools/composer_names.py prepare --index "$RUNNER_TEMP/index.json"
           --previous "$RUNNER_TEMP/composers.json" --exclusions data/composer-exclusions.json
           --output "$RUNNER_TEMP/composers.json"
+      - name: Preserve Scene.org metadata from the deployed catalogue
+        run: >-
+          python3 tools/sceneorg.py prepare --index "$RUNNER_TEMP/index.json"
+          --previous "$RUNNER_TEMP/previous-index.json" --min-tracks 50000
+      - name: Sync Scene.org party results and release notes
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        run: python3 tools/sceneorg.py sync --index "$RUNNER_TEMP/index.json" --limit 25
+      - name: Select Scene.org import mode
+        id: sceneorg_mode
+        env:
+          REQUEST_FULL_IMPORT: ${{ (github.event_name == 'workflow_dispatch' && inputs.reimport_sceneorg) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'sceneorg-full-import')) }}
+        run: |
+          python3 - "$RUNNER_TEMP/previous-index.json" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          with open(sys.argv[1]) as file:
+              deployed = json.load(file)
+          first_publish = os.environ['GITHUB_EVENT_NAME'] == 'push' and not deployed.get('sceneorg', {}).get('sources')
+          requested = os.environ['REQUEST_FULL_IMPORT'] == 'true'
+          print(f'full={str(first_publish or requested).lower()}')
+          PY
+      - name: Reimport all Scene.org metadata
+        if: steps.sceneorg_mode.outputs.full == 'true'
+        run: |
+          cp "$RUNNER_TEMP/index.json" "$RUNNER_TEMP/pre-sceneorg-index.json"
+          python3 tools/sceneorg.py sync --index "$RUNNER_TEMP/index.json" --full
+      - name: Verify the full import preserved DemoZoo and added Scene.org results
+        if: steps.sceneorg_mode.outputs.full == 'true'
+        run: |
+          python3 - "$RUNNER_TEMP/pre-sceneorg-index.json" "$RUNNER_TEMP/index.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as file:
+              before = json.load(file)
+          with open(sys.argv[2]) as file:
+              after = json.load(file)
+          old_matches = sum(len(row) == 3 for row in before['tracks'])
+          if not before.get('demozoo') or not old_matches:
+              raise SystemExit('No DemoZoo metadata in the verification baseline')
+          before.pop('sceneorg', None)
+          sceneorg = after.pop('sceneorg')
+          if before != after:
+              raise SystemExit('Scene.org import changed data outside its source snapshot')
+          results = sum('result' in entry for source in sceneorg['sources'].values() for entry in source['entries'])
+          if not results:
+              raise SystemExit('Full Scene.org import produced no competition results')
+          print(f'Preserved {old_matches:,} DemoZoo track records and imported {results:,} Scene.org results')
+          PY
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
       - run: npm run test:browser
@@ -185,3 +244,16 @@ jobs:
         run: |
           test -n "$FIREBASE_PROJECT_ID" || { echo 'Set the FIREBASE_PROJECT_ID repository variable.' >&2; exit 1; }
           firebase deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+      - name: Verify the published catalogue contains the full import
+        if: steps.current.outputs.deploy == 'true' && needs.test-and-build.outputs.full_sceneorg == 'true'
+        run: |
+          for attempt in {1..10}; do
+            if curl -fsS --max-time 15 "https://mod.extend.fi/data/index.json?revision=$GITHUB_SHA" -o "$RUNNER_TEMP/live-index.json" &&
+                cmp -s _site/data/index.json "$RUNNER_TEMP/live-index.json"; then
+              echo 'The public catalogue matches the verified full import.'
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'The public catalogue did not match the deployed import.'
+          exit 1
