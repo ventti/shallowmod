@@ -1,4 +1,5 @@
 import { Player } from './player.js';
+import { connectMediaSession } from './media-session.js';
 import { BROWSE_ROOT, createBrowseIndex, groupLabel } from './browse.js';
 import { metadata, isArchivePath, demozooByline, displayCredit } from './mod.js';
 import { fetchMODInfo, visibleSamples } from './module-info.js';
@@ -38,6 +39,7 @@ let trackInfo = null, infoRequest = null;
 let eventDecades = new Set(), eventYears = new Set();
 let chartDay = daySeed(), chartTimer = null, chartRefreshPending = false;
 const player = new Player();
+connectMediaSession(player);
 window.shallowmod = {player};
 const appearance = new AppearanceSettings();
 function applyAppearance(hue=appearance.hue) { document.body.style.setProperty('--ion-color-primary-rgb',accentRgb(hue).join(', ')); const val=$('accent-value'); if(val)val.textContent=hue===DEFAULT_HUE?'Default':`${hue}°`; const reset=$('accent-reset'); if(reset)reset.disabled=hue===DEFAULT_HUE; }
