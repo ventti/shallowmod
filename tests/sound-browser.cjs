@@ -10,6 +10,52 @@ const server=http.createServer((req,res)=>{const name=decodeURIComponent(new URL
 const fixture=Buffer.alloc(1084+1024+64);fixture.write('Sound fixture',0);fixture.write('M.K.',1080);fixture[950]=1;fixture[43]=32;fixture[45]=64;fixture[49]=32;for(let i=0;i<64;i++)fixture[2108+i]=i<32?100:156;fixture.set([1,0xac,0x10,0],1084);fixture[1090]=14;fixture[1091]=1; // E01: LED off
 const item={path:'Protracker/Test/sound.mod',title:'Sound fixture',author:'Test'};
 const difference=(a,b)=>a.reduce((sum,x,i)=>sum+Math.abs(x-b[i]),0)/a.length;
+async function checkMediaSession(browser,url,item,fixture,useStream,errors){
+ const page=await browser.newPage();
+ page.on('pageerror',error=>errors.push(error.message));
+ try {
+  await page.addInitScript(stream=>{
+   Object.defineProperty(navigator,'audioSession',{value:stream?{}:undefined,configurable:true});
+   const session=navigator.mediaSession, register=session.setActionHandler.bind(session);
+   window.mediaActions={};
+   session.setActionHandler=(action,handler)=>{
+    register(action,handler);
+    window.mediaActions[action]=handler;
+   };
+  },useStream);
+  await page.route('https://modland.com/pub/modules/**',route=>route.fulfill({
+   status:200,headers:{'Access-Control-Allow-Origin':'*'},body:fixture,
+  }));
+  await page.goto(url);
+  await page.evaluate(item=>shallowmod.player.setQueue([item,{...item,path:'Protracker/Test/next.mod',title:'Next module'}]),item);
+  await page.waitForFunction(()=>shallowmod.player.state==='playing'&&navigator.mediaSession.metadata?.artwork.length);
+  assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.title),item.title);
+  assert.equal(await page.evaluate(()=>navigator.mediaSession.metadata.artist),item.author);
+  await page.waitForFunction(()=>!shallowmod.player.sessionAudio.paused);
+  assert.equal(await page.evaluate(()=>Boolean(shallowmod.player.sessionAudio.srcObject)),useStream);
+  assert.equal(await page.evaluate(()=>navigator.audioSession?.type),useStream?'playback':undefined);
+
+  await page.evaluate(()=>{mediaActions.pause();mediaActions.pause();});
+  assert.equal(await page.evaluate(()=>shallowmod.player.state),'paused');
+  assert.equal(await page.evaluate(()=>navigator.mediaSession.playbackState),'paused');
+  assert(await page.evaluate(()=>shallowmod.player.sessionAudio.paused));
+  await page.evaluate(()=>mediaActions.seekto({seekTime:1}));
+  assert.equal(await page.evaluate(()=>shallowmod.player.position),1);
+  await page.evaluate(()=>{mediaActions.play();mediaActions.play();});
+  await page.waitForFunction(()=>shallowmod.player.state==='playing');
+  await page.evaluate(()=>shallowmod.player.sessionAudio.pause());
+  await page.waitForFunction(()=>shallowmod.player.state==='paused');
+  await page.evaluate(()=>shallowmod.player.sessionAudio.play());
+  await page.waitForFunction(()=>shallowmod.player.state==='playing');
+
+  await page.evaluate(()=>mediaActions.nexttrack());
+  await page.waitForFunction(()=>shallowmod.player.state==='playing'&&navigator.mediaSession.metadata?.title==='Next module');
+  await page.evaluate(()=>mediaActions.previoustrack());
+  await page.waitForFunction(title=>shallowmod.player.state==='playing'&&navigator.mediaSession.metadata?.title===title,item.title);
+ } finally {
+  await page.close();
+ }
+}
 async function main(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
  const browser=await chromium.launch({executablePath:chrome,headless:true,args:['--autoplay-policy=no-user-gesture-required']}),errors=[];let downloads=0;
@@ -45,6 +91,8 @@ async function main(){
   const palette=await pageFor();await palette.evaluate(()=>localStorage.setItem('shallowmod.appearance',JSON.stringify({accentHue:200})));await palette.reload();await palette.waitForSelector('.home .chips');
   const colors=()=>palette.evaluate(()=>({background:getComputedStyle(document.body).getPropertyValue('--app-bg').trim(),surface:getComputedStyle(document.body).getPropertyValue('--app-surface').trim(),accent:getComputedStyle(document.body).getPropertyValue('--ion-color-primary-rgb').trim()}));
   assert.deepEqual(await colors(),{background:'#141b25',surface:'#1b2634',accent:'153, 214, 245'});await palette.click('ion-tab-button[tab=settings]');await palette.click('[data-settings="Appearance"]');assert.equal(await palette.locator('#accent-value').textContent(),'200°');await palette.click('#accent-reset');assert.equal((await colors()).accent,'243, 244, 246');assert.equal(await palette.evaluate(()=>JSON.parse(localStorage.getItem('shallowmod.appearance')).accentHue),-1);assert.equal(await palette.locator('#accent-value').textContent(),'Default');assert(await palette.locator('#accent-reset').evaluate(el=>el.disabled));await palette.reload();await palette.waitForSelector('.home .chips');assert.equal((await colors()).accent,'243, 244, 246');await palette.click('ion-tab-button[tab=settings]');await palette.click('[data-settings="Appearance"]');await palette.waitForTimeout(300);assert.equal((await colors()).accent,'243, 244, 246');assert.equal(await palette.locator('#accent-value').textContent(),'Default');await palette.close();
+  await checkMediaSession(browser,url,item,fixture,false,errors);
+  await checkMediaSession(browser,url,item,fixture,true,errors);
   assert.deepEqual(errors,[]);console.log('Sound and palette: browser audio, model changes, seek, persistence, loading race and phone layout passed.');
  }finally{await browser.close();server.closeAllConnections();server.close();}
 }

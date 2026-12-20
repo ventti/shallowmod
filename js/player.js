@@ -1,12 +1,13 @@
 import { archiveURL } from './mod.js';
 import { parseMODHeader } from './module-info.js';
 import { DEFAULT_MODEL, DEFAULT_MIX, validModel, validMix, stereoGains } from './sound-settings.js';
+import { createSessionAudio } from './session-audio.js';
 const CACHE_SECONDS = 32;
 export class Player extends EventTarget {
   constructor() {
     super();
     this.queue = []; this.index = -1; this.current = null;
-    this.state = 'idle'; this.position = 0; this.streamPosition = 0; this.streamEnd = 0; this.duration = 0;
+    this.state = 'idle'; this.wantPlay = false; this.position = 0; this.streamPosition = 0; this.streamEnd = 0; this.duration = 0;
     this.repeat = localStorage.getItem('shallowmod.repeat') || 'off';
     this.shuffle = localStorage.getItem('shallowmod.shuffle') === 'true';
     this.cache = new Map(); this.peaks = new Map(); this.pending = new Map();
@@ -15,7 +16,15 @@ export class Player extends EventTarget {
     setInterval(() => this.tick(), 120);
   }
   emit(name, detail = {}) { this.dispatchEvent(new CustomEvent(name, {detail})); }
-  setState(state, message = '') { this.state = state; this.message = message; this.emit('state', {state, message}); }
+  setState(state, message = '') {
+    this.state = state; this.message = message;
+    if (state === 'error') this.stopSources();
+    if (state === 'idle' || state === 'paused' || state === 'error') {
+      this.wantPlay = false;
+      this.pauseOutput();
+    }
+    this.emit('state', {state, message});
+  }
   get audio() {
     if (!this.context) {
       const ac = this.context = new AudioContext();
@@ -27,10 +36,40 @@ export class Player extends EventTarget {
         split.connect(this.mixDirect[ch], ch); this.mixDirect[ch].connect(merge, 0, ch);
         split.connect(this.mixCross[ch], ch); this.mixCross[ch].connect(merge, 0, 1-ch);
       }
-      merge.connect(ac.destination);
+      if (navigator.audioSession) {
+        try { navigator.audioSession.type = 'playback'; } catch { /* Optional browser feature. */ }
+      }
+      if (navigator.mediaSession && typeof Audio === 'function') {
+        // On Safari the element carries the MOD stream. Elsewhere the element
+        // is silent and the graph still drives the speakers directly.
+        try {
+          const destination = navigator.audioSession ? ac.createMediaStreamDestination() : null;
+          this.sessionAudio = createSessionAudio(this, destination?.stream);
+          this.sessionDestination = destination;
+        } catch { /* Keep ordinary Web Audio available. */ }
+      }
+      merge.connect(this.sessionDestination ?? ac.destination);
       this.applyMix(true);
     }
     return this.context;
+  }
+  startOutput() {
+    const resumed = this.audio.resume();
+    const output = this.sessionAudio;
+    if (!output) return resumed;
+    if (!this.outputStart && output.paused) {
+      const starting = output.play();
+      this.outputStart = starting;
+      const settled = () => { if (this.outputStart === starting) this.outputStart = null; };
+      starting.then(settled, settled);
+    }
+    if (!this.outputStart) return resumed;
+    const started = this.sessionDestination ? this.outputStart : this.outputStart.catch(() => {});
+    return Promise.all([resumed, started]);
+  }
+  pauseOutput() {
+    this.outputStart = null;
+    this.sessionAudio?.pause();
   }
   applyMix(immediate=false) {
     if (!this.context) return;
@@ -72,7 +111,9 @@ export class Player extends EventTarget {
     this.emit('track', {item}); this.emit('peaks'); this.emit('queue');
     this.setState('loading', 'Downloading from Modland…');
     const ac = this.audio;
-    if (autoplay) ac.resume().catch(() => {});
+    // Unlock the media element and context before awaiting a download.
+    if (autoplay) this.startOutput().catch(() => {});
+    else this.pauseOutput();
     this.abort = new AbortController();
     try {
       const response = await fetch(archiveURL(item.path), {signal:this.abort.signal, cache:'no-store'});
@@ -153,8 +194,14 @@ export class Player extends EventTarget {
   async start() {
     if (!this.worker || !this.duration) return;
     const request = ++this.startRequest, generation = this.generation;
-    await this.audio.resume();
-    if (request !== this.startRequest || generation !== this.generation || !this.worker) return;
+    try { await this.startOutput(); }
+    catch {
+      if (request === this.startRequest && generation === this.generation) {
+        this.setState('error', 'Audio output could not start. Tap Play to retry.');
+      }
+      return;
+    }
+    if (request !== this.startRequest || generation !== this.generation || !this.worker || !this.wantPlay) return;
     this.stopSources();
     const id = this.scheduleId;
     this.anchorPosition = this.streamPosition;
@@ -183,7 +230,11 @@ export class Player extends EventTarget {
         const buffer = this.audio.createBuffer(2, count, rate);
         buffer.copyToChannel(chunk.left.subarray(offset, offset+count), 0); buffer.copyToChannel(chunk.right.subarray(offset, offset+count), 1);
         const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.mixInput);
-        source.onended = () => this.sources.delete(source);
+        source.onended = () => {
+          this.sources.delete(source);
+          // Keep the queue fed when a background page's timers are throttled.
+          if (id === this.scheduleId && this.state === 'playing') this.tick();
+        };
         this.sources.add(source); source.start(this.nextTime);
         this.nextTime += count / rate; this.nextFrame += count;
       }
@@ -205,18 +256,46 @@ export class Player extends EventTarget {
     }
     this.emit('time');
   }
-  toggle() {
+  play() {
     if (!this.current) return;
+    if (this.wantPlay) {
+      if (this.state === 'playing' && this.audio.state !== 'running') return this.start();
+      return;
+    }
     if (this.state === 'error') return this.load(true);
-    if (this.state === 'loading') { this.wantPlay = !this.wantPlay; return; }
-    if (this.state === 'playing') { this.tick(); this.stopSources(); this.setState('paused'); }
-    else { if (this.position >= this.duration) { this.position = this.streamPosition = 0; this.streamEnd = this.duration; } this.wantPlay = true; this.start(); }
+    this.wantPlay = true;
+    if (!this.workerReady) {
+      this.startOutput().catch(() => {});
+      this.setState('loading', this.message);
+      return;
+    }
+    if (this.position >= this.duration) {
+      this.position = this.streamPosition = 0; this.streamEnd = this.duration;
+    }
+    return this.start();
   }
+  pause() {
+    if (!this.current || !this.wantPlay) return;
+    if (this.state === 'playing') {
+      this.streamPosition = this.anchorPosition + Math.max(0, this.audio.currentTime - this.anchorTime);
+      this.position = this.displayPosition(this.streamPosition);
+    }
+    this.wantPlay = false;
+    this.stopSources();
+    if (this.workerReady) this.setState('paused');
+    else {
+      this.pauseOutput();
+      this.setState('loading', this.message);
+    }
+  }
+  toggle() { return this.wantPlay ? this.pause() : this.play(); }
   seek(seconds) {
-    if (!this.duration) return;
-    const playing = this.state === 'playing';
+    if (!this.duration || !Number.isFinite(seconds)) return;
+    const playing = this.state === 'playing' || (this.state === 'loading' && this.wantPlay);
     this.stopSources(); this.position = this.streamPosition = Math.max(0, Math.min(this.duration, seconds)); this.streamEnd = this.duration;
-    this.emit('time'); if (playing) this.start();
+    // A seek from a paused track also cancels a resume waiting for the device.
+    if (this.state === 'paused' && this.wantPlay) this.setState('paused');
+    this.emit('time', {immediate:true}); if (playing) this.start();
   }
   next(force = true) {
     if (!this.queue.length) return;
