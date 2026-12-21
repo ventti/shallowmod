@@ -30,10 +30,23 @@ jobs:
     timeout-minutes: ${{ (github.event_name == 'push' || inputs.reimport_sceneorg || contains(github.event.pull_request.labels.*.name, 'sceneorg-full-import')) && 180 || 25 }}
     outputs:
       full_sceneorg: ${{ steps.sceneorg_mode.outputs.full }}
+      release_tag: ${{ steps.release.outputs.tag }}
+      release_sha: ${{ steps.release.outputs.sha }}
     env:
       SHALLOWMOD_WEB_ROOT: ${{ github.workspace }}/_site
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Release versioning needs the complete tag history.
+      - name: Check unreleased commit messages
+        if: github.event_name != 'pull_request'
+        run: bash tools/check_release_commits.sh "$GITHUB_SHA"
+      - name: Check pull request commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/check_commits.py --range "$BASE_SHA" "$HEAD_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -43,7 +56,26 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: npm test
+      - name: Prepare production release
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git checkout -B main "$GITHUB_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash tools/prepare_release.sh "$RUNNER_TEMP/release-state"
+      - name: Save prepared release
+        if: steps.release.outputs.tag != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-state
+          path: ${{ runner.temp }}/release-state
+          if-no-files-found: error
+          retention-days: 3
+      - name: Unit tests
+        # The release preparation already ran these for a new tag.
+        if: steps.release.outputs.tag == ''
+        run: npm test
       # Rebuild only metadata. MOD files are downloaded directly by users from Modland.
       - name: Refresh Modland catalogue
         run: python3 tools/build_index.py --output "$RUNNER_TEMP/index.json"
@@ -178,7 +210,9 @@ jobs:
           python3 tools/modarchive.py sync --index "$RUNNER_TEMP/index.json"
           --hashes "$RUNNER_TEMP/modland-md5.zip" --limit 20
       - name: Assemble static site
-        run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
+        run: |
+          version=$(git describe --tags --always --match 'v[0-9]*')
+          python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json" --version "$version"
       - run: npm run test:browser
       - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
@@ -186,6 +220,7 @@ jobs:
       - run: npm run test:composer-browser
       - run: npm run test:tags-browser
       - run: npm run test:sound-browser
+      - run: npm run test:waveform-browser
       - run: npm run test:repeat-browser
       - run: npm run test:sync-browser
       - run: npm install --global firebase-tools@15.31.0 --no-audit --no-fund
@@ -203,7 +238,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # Publish the release commit, tag, and GitHub Release.
       id-token: write
     concurrency:
       group: firebase-hosting-production
@@ -213,12 +248,17 @@ jobs:
       url: https://mod.extend.fi
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Skip builds superseded by a newer main
         id: current
         shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.test-and-build.outputs.release_sha }}
         run: |
           current=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [[ "$current" == "$GITHUB_SHA" ]]; then
+          # A retry may already have pushed its prepared release commit.
+          if [[ "$current" == "$GITHUB_SHA" || ( -n "$RELEASE_SHA" && "$current" == "$RELEASE_SHA" ) ]]; then
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
           else
             echo 'Newer main exists; skipping this deployment.'
@@ -275,3 +315,16 @@ jobs:
           done
           echo 'The public catalogue did not match the deployed import.'
           exit 1
+      - name: Restore prepared release
+        if: steps.current.outputs.deploy == 'true' && needs.test-and-build.outputs.release_tag != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-state
+          path: ${{ runner.temp }}/release-state
+      - name: Publish production release
+        if: steps.current.outputs.deploy == 'true' && needs.test-and-build.outputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ needs.test-and-build.outputs.release_tag }}
+          RELEASE_SHA: ${{ needs.test-and-build.outputs.release_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish_release.sh "$RUNNER_TEMP/release-state" "$RELEASE_TAG" "$GITHUB_SHA" "$RELEASE_SHA"

@@ -146,6 +146,14 @@ Demozoo and its contributors provide optional titles, credits, release dates, co
 
 The pinned replay engine's source, revision, MIT license, Musashi notice, and upstream documentation are in [vendor/protracker](vendor/protracker). Its original ProTracker playroutine is credited to Peter “Crayon” Hanning / Mushroom Studios, 1992; its distribution was released as public domain as described in the upstream README. The files are retained for attribution and inspection; see the upstream repository for its original build layout and rebuild instructions. Modland hosts the module files and remains their source.
 
+## Versions and commit messages
+
+Production pushes to `main` prepare a release using the pinned `superteppo/release-scripts` toolkit. The first release is `v0.1.0`; afterwards, `feat:` selects a minor bump, `fix:` a patch, and `!` or a `BREAKING CHANGE:` footer a major bump. Other production pushes also get a patch. Tags are the version source, and the deployed version appears in About. Scheduled and manually requested catalogue refreshes do not create releases.
+
+The build prepares a release locally and runs its checks before staging the site. Only after Firebase deployment and any required verification succeed does CI push the release commit and tag and create the GitHub Release. Patch releases have release notes but no changelog commit; minor and major releases also update `CHANGELOG.md`. An older build superseded by a newer `main` does not publish. If publication fails after deployment, rerun the deploy job while that revision is still current. The workflow needs `contents: write` for release publication; the default `GITHUB_TOKEN` does not trigger a second deployment for its release commit.
+
+New commits entering `main` must have a Conventional Commit subject such as `feat(player): add seeking` or `fix: correct timing`. Install [pre-commit](https://pre-commit.com/) and run `./.release-scripts/release setup-hooks` to reject invalid messages locally. CI checks pull request commits and titles, and checks every unreleased commit before deploying or publishing a release, including on manual and scheduled runs. GitHub can still accept a direct push that bypasses the local hook; such a commit blocks deployment until corrected. Give squash merges a conventional title. The pinned toolkit is in `.release-scripts`; its project settings are in `.release.env`.
+
 ## Firebase Hosting and GitHub Actions
 
 The production site is [mod.extend.fi](https://mod.extend.fi/) (also `shallowmod.web.app` and `shallowmod.firebaseapp.com`). The `shallowmod` Firebase project is separate from ShallowSID. No MOD files are mirrored or uploaded: the site contains the app, the replay engine and a metadata-only index; browsers download songs directly from Modland.

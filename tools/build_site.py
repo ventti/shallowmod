@@ -2,6 +2,7 @@
 """Assemble the public site from an explicit set of static assets, never MODs."""
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -13,7 +14,7 @@ DIRECTORIES = {'css': '.css', 'js': '.js', 'icons': '.svg'}
 SOURCE = 'https://modland.com/allmods.zip'
 
 
-def build_site(root, output, index, min_tracks=1, composer_names=None):
+def build_site(root, output, index, min_tracks=1, composer_names=None, version=None):
     root, output, index = Path(root).resolve(), Path(output).resolve(), Path(index).resolve()
     if (output == root or output in root.parents or output == index or output in index.parents
             or (root in output.parents and output != root / '_site')):
@@ -50,6 +51,19 @@ def build_site(root, output, index, min_tracks=1, composer_names=None):
         if source.is_symlink() or not source.is_file():
             raise ValueError(f'Missing or unsafe asset: {source}')
 
+    help_text = None
+    if version is not None:
+        if not re.fullmatch(r'(?:v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?(?:-[0-9]+-g[0-9a-f]+)?|[0-9a-f]{7,40}|dev)', version):
+            raise ValueError('Invalid site version')
+        help_file = root / 'js/help.js'
+        if (help_file, Path('js/help.js')) not in sources:
+            raise ValueError('Missing versioned About page')
+        help_text = help_file.read_text(encoding='utf-8')
+        marker = '<code data-version>dev</code>'
+        if help_text.count(marker) != 1:
+            raise ValueError('Expected one version marker in About')
+        help_text = help_text.replace(marker, f'<code data-version>{version}</code>')
+
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
@@ -57,6 +71,8 @@ def build_site(root, output, index, min_tracks=1, composer_names=None):
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+    if help_text is not None:
+        (output / 'js/help.js').write_text(help_text, encoding='utf-8')
     (output / 'data').mkdir()
     shutil.copyfile(index, output / 'data/index.json')
     if names is not None:
@@ -70,10 +86,11 @@ def main():
     parser.add_argument('--index', default='data/index.json', help='Metadata-only catalogue')
     parser.add_argument('--min-tracks', type=int, default=1, help='Reject unexpectedly small catalogues')
     parser.add_argument('--composer-names', help='Optional public composer-name snapshot (not cached offline)')
+    parser.add_argument('--version', help='Release tag or git describe version for About')
     args = parser.parse_args()
     if args.min_tracks < 1:
         parser.error('--min-tracks must be at least 1')
-    build_site(ROOT, args.output, args.index, args.min_tracks, args.composer_names)
+    build_site(ROOT, args.output, args.index, args.min_tracks, args.composer_names, args.version)
 
 
 if __name__ == '__main__':

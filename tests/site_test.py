@@ -54,6 +54,25 @@ class SiteBuildTest(unittest.TestCase):
         with self.assertRaises(ValueError): site.build_site(self.root, self.output, self.index, composer_names=self.output / 'data/composers.json')
         self.assertTrue((self.output / 'marker').exists())
 
+    def test_version_is_validated_and_written_only_to_staged_about(self):
+        help_file = self.root / 'js/help.js'
+        original = '<p>Version <code data-version>dev</code></p>'
+        help_file.write_text(original)
+        for version in ('v0.1.0', 'v0.2.0-rc.1', 'v0.1.0-3-gabcdef0', 'abcdef0', 'dev'):
+            with self.subTest(version=version):
+                site.build_site(self.root, self.output, self.index, version=version)
+                self.assertEqual((self.output / 'js/help.js').read_text(), original.replace('>dev</code>', f'>{version}</code>'))
+                self.assertEqual(help_file.read_text(), original)
+        (self.output / 'marker').write_text('preserved')
+        for version in ('<script>', 'v0.1.0<script>', 'v0.1.0\n', ''):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                site.build_site(self.root, self.output, self.index, version=version)
+            self.assertTrue((self.output / 'marker').exists())
+        help_file.write_text('No marker')
+        with self.assertRaises(ValueError):
+            site.build_site(self.root, self.output, self.index, version='v0.1.0')
+        self.assertTrue((self.output / 'marker').exists())
+
     def test_small_or_wrong_catalogue_cannot_replace_existing_site(self):
         self.output.mkdir()
         (self.output / 'old').write_text('preserved')

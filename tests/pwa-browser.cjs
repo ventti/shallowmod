@@ -1,6 +1,6 @@
 // Exercise the installed shell, platform prompts and offline/cache boundaries in Chromium.
 const {chromium}=require('playwright-core');
-const {existsSync,createReadStream,mkdtempSync,rmSync}=require('node:fs');
+const {existsSync,createReadStream,mkdtempSync,rmSync,readFileSync}=require('node:fs');
 const os=require('node:os');
 const path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const executable=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].filter(Boolean).find(existsSync);
@@ -19,10 +19,21 @@ const server=http.createServer((req,res)=>{
   const input=createReadStream(file);input.on('error',()=>{if(!res.headersSent)res.writeHead(404);res.end();});input.pipe(res);
 });
 const cached=page=>page.evaluate(async name=>{const c=await caches.open(name);return (await c.keys()).map(r=>r.url);},cacheName);
+async function checkAbout(browser,url,width){
+ const page=await browser.newPage({viewport:{width,height:900}});
+ try{
+  const match=readFileSync(path.join(root,'js/help.js'),'utf8').match(/<code data-version>([^<]+)<\/code>/);assert(match,'About must contain a version marker');
+  await page.goto(url);await page.waitForSelector('.home .chips');await page.click('ion-tab-button[tab="settings"]');await page.click('[data-settings="About"]');
+  const version=page.locator('code[data-version]'),link=page.locator('a[title="View changelog"]');
+  assert.equal(await version.textContent(),match[1]);assert.equal(await link.getAttribute('href'),'https://github.com/ventti/shallowmod/releases');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }finally{await page.close();}
+}
 async function main(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`;
  const browser=await chromium.launch({executablePath:executable,headless:true});
  try{
+  for(const width of [320,1440])await checkAbout(browser,url,width);
   const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url);await page.waitForSelector('.home');
