@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-21
+
+### feat
+
+- **player:** show verified party results in Now Playing ([`7b0c39d`](../../commit/7b0c39dead8749d68cf1b9a9cb920222ac0f56d7))
+
 ## 0.1.0 - 2026-12-21
 
 ### feat
