@@ -10,6 +10,8 @@ from pathlib import Path
 PATTERN = r'^[a-z][a-z0-9-]*(\([^\r\n()]+\))?!?: [^ \t\r\n][^\r\n]*'
 SUBJECT = re.compile(PATTERN)
 SHA = re.compile(r'[0-9a-f]{40}')
+# PR #3 landed with a generated merge subject. Preserve the published history.
+LEGACY_MERGE_COMMIT = '1b59e262ede4795274a417dc2a97e6cc0c183a10'
 
 
 def valid(message):
@@ -44,6 +46,8 @@ def main():
     commits = subprocess.check_output(['git', 'rev-list', '--reverse', f'{base}..{head}'], text=True).splitlines()
     success = True
     for commit in commits:
+        if commit == LEGACY_MERGE_COMMIT:
+            continue
         message = subprocess.check_output(['git', 'show', '-s', '--format=%B', commit], text=True)
         if not check(commit[:12], message):
             success = False

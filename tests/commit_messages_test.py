@@ -1,9 +1,12 @@
 import importlib.util
+import io
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('check_commits', ROOT / 'tools/check_commits.py')
@@ -83,6 +86,17 @@ class CommitMessageTest(unittest.TestCase):
             git('commit', '--allow-empty', '-m', 'Unformatted change')
             command[-1] = git('rev-parse', 'HEAD')
             self.assertEqual(subprocess.run(command, cwd=folder, stderr=subprocess.DEVNULL).returncode, 1)
+
+    def test_only_the_existing_carplay_merge_is_exempt(self):
+        existing = '1b59e262ede4795274a417dc2a97e6cc0c183a10'
+        other = existing[:-1] + '1'
+        subject = 'Merge pull request #3 from ventti/ventti/fix-carplay-playback'
+        for commit, expected in ((existing, 0), (other, 1)):
+            with self.subTest(commit=commit):
+                with patch('sys.argv', ['check_commits.py', '--range', 'a' * 40, commit]), \
+                        patch.object(checker.subprocess, 'check_output', side_effect=[commit, subject]), \
+                        redirect_stderr(io.StringIO()):
+                    self.assertEqual(checker.main(), expected)
 
 
 if __name__ == '__main__':
