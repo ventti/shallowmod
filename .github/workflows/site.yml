@@ -218,6 +218,7 @@ jobs:
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
       - run: npm run test:composer-browser
+      - run: npm run test:artwork-browser
       - run: npm run test:tags-browser
       - run: npm run test:sound-browser
       - run: npm run test:waveform-browser

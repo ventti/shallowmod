@@ -113,6 +113,7 @@ npm test                   # parser, MOD validation, timeline, actual WASM
 npm run test:browser       # Chrome/Chromium, Modland access and curl required
 npm run test:pwa-browser   # install prompts, offline shell and cache boundaries
 npm run test:browse-browser # Browse groups, navigation and real archive paths
+npm run test:artwork-browser # Curved artwork, playlists, media images and responsive views
 npm run test:info-browser  # Song-info interactions with a simulated archive
 npm run test:tags-browser  # Tags, source links and charts on phone and desktop
 npm run test:sound-browser # Sound controls and Web Audio playback with a simulated archive

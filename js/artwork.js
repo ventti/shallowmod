@@ -1,34 +1,106 @@
-// Deterministic covers from pixelavatar.js: a mirrored pixel sprite in one of
-// the app accents, lit by a two-hue color slide, seeded by the tune path, on a
-// dark background tinted with the composer's colour (composer-colors.js), the
-// same for all their tunes and their critter.
-// Playlists show a mosaic of their tunes' covers. The sprite sits at the same
-// size in its tile (CONTENT) wherever a cover shows: lists, the tune page, Now
-// Playing, the lock screen.
+// Deterministic covers: mirrored, rounded song sprites over a quiet plasma-like
+// background shared by each composer's tunes. The colours still come from the
+// same palette as their critter (composer-colors.js). Playlists use the same
+// covers in a mosaic, and Media Session receives a PNG of the same SVG.
 
-import "./pixelavatar.js";   // sets self.PixelAvatar
-import { creditTint } from "./composer-colors.js";
+import "./pixelavatar.js";   // sets self.PixelAvatar, for its seeded random numbers
+import { composerColors, composerName } from "./composer-colors.js";
 
-// The app accents, as on the composer critters (avatars.js); the seed picks one.
 const COLORS = ["#a99cff", "#5ee0c0", "#ec81d1", "#b8e986", "#7dd3fc", "#8ea5ff"];
-const OPTIONS = {
-  cols: 8, rows: 8, mirror: "x", symmetry: "full", colors: 1, density: 0.5, pixelAspect: 1,
-  size: 44,   // .thumb; CSS scales it to the other cover sizes
-  color: COLORS,
-  slide: "auto", slideMode: "pixels", slideOpacity: 1, slideBlend: "overlay",
-};
-
-// How much of a cover the sprite fills (pixelavatar's `content`), the same at
-// every size: about half, on the tile's own background, so covers stay calm.
+// The motif occupies about the same part of the cover as the former sprites.
 export const CONTENT = 0.45;
+const SIZE = 100;
+// Keep the original PixelAvatar grid and palette selection, including its
+// song-seeded mirrored shapes; only the rendering of the cells changes.
+const SPRITE = {
+  cols: 8, rows: 8, mirror: "x", symmetry: "full", colors: 1, density: 0.5, pixelAspect: 1,
+  size: 44, color: COLORS, slide: "auto", slideMode: "pixels", slideOpacity: 1, slideBlend: "overlay",
+};
+const number = (value) => +value.toFixed(2);
+
+// A few overlapping, feathered pools suggest plasma without a filter or an
+// animation. Their positions depend only on the composer, not the song, and
+// their colours stay within the same dark range as the original gradient.
+function background(credit) {
+  const name = credit && composerName(credit);
+  const { light, dark } = composerColors(name);
+  if (light === dark) return `<rect width="100" height="100" fill="${dark}"/>`;
+  const rand = self.PixelAvatar.rng(`cover-plasma:${name}`);
+  let defs = `<linearGradient id="base" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></linearGradient>`;
+  let pools = '';
+  for (let i = 0; i < 3; i++) {
+    const cx = number(10 + rand() * 80), cy = number(10 + rand() * 80);
+    const r = number(65 + rand() * 45);
+    // Alternating light and dark pools creates softly curved, overlapping bands.
+    const color = i === 1 ? dark : light;
+    defs += `<radialGradient id="p${i}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${r}">` +
+      `<stop stop-color="${color}" stop-opacity=".65"/><stop offset=".28" stop-color="${color}" stop-opacity=".05"/>` +
+      `<stop offset=".55" stop-color="${color}" stop-opacity=".38"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`;
+    pools += `<rect width="100" height="100" fill="url(#p${i})"/>`;
+  }
+  return `<defs>${defs}</defs><rect width="100" height="100" fill="url(#base)"/>${pools}`;
+}
+
+// Trace the original filled cells at their midpoints, then round each turn
+// with a quadratic curve. Ambiguous diagonal contacts stay separate, just as
+// cells touching only at a corner did in the pixel sprite. The resulting
+// closed contours retain holes and the exact horizontal mirroring.
+function roundedContours(cells) {
+  const segments = [[], [[3,0]], [[0,1]], [[3,1]], [[1,2]], [[3,0],[1,2]], [[0,2]], [[3,2]],
+    [[2,3]], [[0,2]], [[0,1],[2,3]], [[1,2]], [[3,1]], [[0,1]], [[3,0]], []];
+  const links = new Map();
+  const connect = (a, b) => {
+    if (!links.has(a)) links.set(a, []);
+    if (!links.has(b)) links.set(b, []);
+    links.get(a).push(b); links.get(b).push(a);
+  };
+  const filled = (x, y) => cells[y]?.[x] ? 1 : 0;
+  for (let y = -1; y < 8; y++) for (let x = -1; x < 8; x++) {
+    const mask = filled(x,y) | filled(x+1,y) << 1 | filled(x+1,y+1) << 2 | filled(x,y+1) << 3;
+    // Double the coordinates to keep edge midpoints exact integers.
+    const points = [[2*x+1,2*y], [2*x+2,2*y+1], [2*x+1,2*y+2], [2*x,2*y+1]].map(p => p.join(','));
+    for (const [a,b] of segments[mask]) connect(points[a], points[b]);
+  }
+  const cell = SIZE * CONTENT / 8, offset = (SIZE - SIZE * CONTENT) / 2;
+  const point = (key) => key.split(',').map(v => offset + (+v / 2 + .5) * cell);
+  const pair = (p) => `${number(p[0])} ${number(p[1])}`;
+  const midpoint = (a,b) => [(a[0]+b[0])/2, (a[1]+b[1])/2];
+  const seen = new Set();
+  let contours = '';
+  for (const start of links.keys()) {
+    if (seen.has(start)) continue;
+    const loop = [];
+    let previous = null, current = start;
+    do {
+      seen.add(current); loop.push(point(current));
+      const next = links.get(current).find(key => key !== previous);
+      previous = current; current = next;
+    } while (current !== start);
+    contours += `M${pair(midpoint(loop.at(-1),loop[0]))}`;
+    for (let i = 0; i < loop.length; i++) contours += `Q${pair(loop[i])} ${pair(midpoint(loop[i],loop[(i+1)%loop.length]))}`;
+    contours += 'Z';
+  }
+  return contours;
+}
+
+function motif(path) {
+  const { cells, palette } = self.PixelAvatar.grid(path, SPRITE);
+  const rand = self.PixelAvatar.rng(`cover-ink:${path}`);
+  const first = COLORS.indexOf(palette[0]);
+  const second = (first + 1 + Math.floor(rand() * (COLORS.length - 1))) % COLORS.length;
+  const offset = (SIZE - SIZE * CONTENT) / 2;
+  return `<defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="${number(offset)}" y1="${number(offset)}" x2="${number(SIZE - offset)}" y2="${number(SIZE - offset)}">` +
+    `<stop stop-color="${palette[0]}"/><stop offset="1" stop-color="${COLORS[second]}"/></linearGradient></defs>` +
+    `<path d="${roundedContours(cells)}" fill="url(#ink)" fill-rule="evenodd"/>`;
+}
 
 const urlCache = new Map();
 
-// A tune's cover; `author` is its HVSC credit, which picks the background.
+// A tune's Modland composer folder determines its background.
 function svgUrl(path, author) {
-  const key = `${path}|${author ?? ""}`;
+  const key = JSON.stringify([path, author ?? ""]);
   if (!urlCache.has(key)) {
-    const svg = self.PixelAvatar.svg(path, { ...OPTIONS, content: CONTENT, background: creditTint(author) });
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">${background(author)}${motif(path)}</svg>`;
     urlCache.set(key, `data:image/svg+xml,${encodeURIComponent(svg)}`);
   }
   return urlCache.get(key);
@@ -58,14 +130,13 @@ export function playlistArtStyle(playlist, authorOf = () => null) {
 const pngCache = new Map();
 
 export function artworkPng(item, size) {
-  const key = `${item.path}|${item.author ?? ""}@${size}`;
+  const key = JSON.stringify([item.path, item.author ?? "", size]);
   if (!pngCache.has(key)) pngCache.set(key, new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = size;
       const g = canvas.getContext("2d");
-      g.imageSmoothingEnabled = false;
       g.drawImage(img, 0, 0, size, size);
       resolve(canvas.toDataURL("image/png"));
     };

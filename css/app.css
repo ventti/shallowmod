@@ -145,7 +145,6 @@ body.has-side-panel .mini {
   height: 44px;
   border-radius: 6px;
   background: var(--app-surface) center / cover no-repeat;
-  image-rendering: pixelated;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -166,7 +165,6 @@ body.has-side-panel .mini {
 /* Cover mosaic (see playlistArtStyle), or a note icon while empty. */
 .playlist-art {
   background: var(--app-surface) center / cover no-repeat;
-  image-rendering: pixelated;
   color: var(--app-muted);
   font-size: 20px;
 }
@@ -640,7 +638,6 @@ ion-app > .np {
   display: grid;
   place-items: center;
   background: linear-gradient(135deg, #4a5f86, #1b2634) center / cover no-repeat;
-  image-rendering: pixelated;
   color: var(--app-text);
   font-size: clamp(32px, 12vw, 64px);
   box-shadow: 0 16px 40px var(--app-shadow);
