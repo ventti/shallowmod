@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { waveformLevels } from '../js/waveform-levels.js';
 
 const wasm = await readFile(new URL('../assets/ust.wasm', import.meta.url));
 const program = await readFile(new URL('../assets/ptplay', import.meta.url));
@@ -55,4 +56,24 @@ test('worker renders natural repeats as one uninterrupted emulator stream', asyn
   assert.equal(stopped.timeline.reason,'F00');
   const f00=await send({type:'render',id:6,start:0,frames:rate,continuous:true});
   assert.equal(f00.left.length,stopped.timeline.frames,'F00 must remain bounded even with repeat requested');
+  // The independent overview uses the same PCM and stops at the detected end.
+  const reloaded=await send({type:'init',rate,model:'A500',module:bytes});
+  const overview=await send({type:'overview',start:0,frames:rate*2});
+  assert.equal(overview.frames,reloaded.timeline.frames);
+  assert.equal(overview.first,0);
+  assert.deepEqual(overview.levels,waveformLevels(0,expected,rate,reloaded.timeline.frames).levels);
+  assert.equal(overview.left,undefined,'overview messages must not transfer PCM');
+  assert.equal(overview.right,undefined);
+  const empty=await send({type:'overview',start:reloaded.timeline.frames,frames:rate});
+  assert.equal(empty.frames,0);assert.equal(empty.levels.length,0);
+  // Multiple overview chunks line up with the same uninterrupted PCM stream.
+  const long=fixture();long.fill(0,1084+32,1084+40);
+  const longReady=await send({type:'init',rate,model:'A500',module:long});
+  assert(longReady.timeline.duration>4);
+  const fourSeconds=await reference(long,rate*4);
+  const allLevels=waveformLevels(0,fourSeconds,rate,longReady.timeline.frames).levels;
+  const a=await send({type:'overview',start:0,frames:rate*2});
+  const b=await send({type:'overview',start:rate*2,frames:rate*2});
+  assert.equal(a.first,0);assert.equal(b.first,20);
+  assert.deepEqual([...a.levels,...b.levels],[...allLevels]);
 });

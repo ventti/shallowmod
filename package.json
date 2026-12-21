@@ -14,7 +14,8 @@
     "test:repeat-browser": "node tests/repeat-browser.cjs && node tests/repeat-ui-browser.cjs",
     "test:pwa-browser": "node tests/pwa-browser.cjs",
     "test:composer-browser": "node tests/composer-browser.cjs",
-    "test:tags-browser": "node tests/tags-browser.cjs"
+    "test:tags-browser": "node tests/tags-browser.cjs",
+    "test:waveform-browser": "node tests/waveform-browser.cjs && node tests/overview-browser.cjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

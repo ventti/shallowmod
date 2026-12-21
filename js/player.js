@@ -2,6 +2,7 @@ import { archiveURL } from './mod.js';
 import { parseMODHeader } from './module-info.js';
 import { DEFAULT_MODEL, DEFAULT_MIX, validModel, validMix, stereoGains } from './sound-settings.js';
 import { createSessionAudio } from './session-audio.js';
+import { waveformLevels } from './waveform-levels.js';
 const CACHE_SECONDS = 32;
 export class Player extends EventTarget {
   constructor() {
@@ -18,7 +19,7 @@ export class Player extends EventTarget {
   emit(name, detail = {}) { this.dispatchEvent(new CustomEvent(name, {detail})); }
   setState(state, message = '') {
     this.state = state; this.message = message;
-    if (state === 'error') this.stopSources();
+    if (state === 'error') { this.stopSources(); this.stopWave(); }
     if (state === 'idle' || state === 'paused' || state === 'error') {
       this.wantPlay = false;
       this.pauseOutput();
@@ -95,6 +96,7 @@ export class Player extends EventTarget {
     for (const pending of this.pending.values()) pending.reject(new Error('Sound model changed'));
     this.pending.clear(); this.cache.clear(); this.peaks.clear(); this.emit('peaks');
     this.worker.postMessage({type:'model',model});
+    this.startWave();
     if (playing) this.start();
   }
   setQueue(items, index = 0, autoplay = true) {
@@ -104,7 +106,7 @@ export class Player extends EventTarget {
   async load(autoplay = true) {
     const item = this.queue[this.index]; if (!item) return;
     const gen = ++this.generation;
-    this.abort?.abort(); this.worker?.terminate(); this.worker=null; this.workerReady=false; this.stopSources();
+    this.abort?.abort(); this.worker?.terminate(); this.worker=null; this.workerReady=false; this.stopWave(); this.moduleBytes=null; this.stopSources();
     for (const p of this.pending.values()) p.reject(new Error('Track changed'));
     this.pending.clear(); this.cache.clear(); this.peaks.clear();
     this.current = item; this.moduleInfo = null; this.position = 0; this.streamPosition = 0; this.streamEnd = 0; this.duration = 0; this.timeline = null; this.wantPlay = autoplay;
@@ -135,6 +137,7 @@ export class Player extends EventTarget {
           this.timeline = message.timeline; this.duration = this.streamEnd = this.timeline.duration; this.totalFrames = this.timeline.frames;
           this.emit('time');
           if (this.wantPlay) this.start(); else this.setState('paused');
+          this.startWave();
         } else if (message.type === 'audio') {
           const pending = this.pending.get(message.id); if (!pending) return;
           this.pending.delete(message.id);
@@ -150,19 +153,52 @@ export class Player extends EventTarget {
         }
       };
       worker.onerror = () => { if (gen === this.generation) this.setState('error', 'Replay worker failed to start.'); };
-      worker.postMessage({type:'init', rate:ac.sampleRate, model:initModel, module:data}, [data]);
+      // Retain the downloaded bytes for the independent overview worker and model changes.
+      this.moduleBytes=data;
+      const copy=data.slice(0);
+      worker.postMessage({type:'init', rate:ac.sampleRate, model:initModel, module:copy}, [copy]);
     } catch (error) { if (gen === this.generation && error.name !== 'AbortError') this.setState('error', error.message || 'Modland download failed.'); }
   }
   addPeaks(start, chunk) {
-    const rate = this.audio.sampleRate, bucket = Math.floor(rate / 10);
-    const length = Math.min(chunk.left.length, Math.max(0, this.totalFrames - start));
-    if (!length) return;
-    for (let i=0; i<length; i += bucket) {
-      let peak = 0;
-      for (let j=i; j<Math.min(i+bucket,length); j++) peak = Math.max(peak, Math.abs(chunk.left[j]), Math.abs(chunk.right[j]));
-      this.peaks.set(Math.floor((start+i)*10/rate), peak);
-    }
+    const {first,levels} = waveformLevels(start, chunk, this.audio.sampleRate, this.totalFrames);
+    this.mergePeaks(first, levels);
+  }
+  mergePeaks(first, levels) {
+    if (!levels.length) return;
+    for (let i=0; i<levels.length; i++) this.peaks.set(first+i, levels[i]);
     this.emit('peaks');
+  }
+  stopWave() {
+    this.waveWorker?.terminate();
+    this.waveWorker = null;
+  }
+  startWave() {
+    this.stopWave();
+    if (!this.workerReady || !this.moduleBytes) return;
+    // Keep overview rendering independent of playback and its bounded PCM cache.
+    // Only small RMS arrays cross back; a failed overview falls back to live peaks.
+    let worker;
+    try {
+      worker = this.waveWorker = new Worker(new URL('./render-worker.js', import.meta.url), {type:'module'});
+      const request = start => {
+        try { worker.postMessage({type:'overview',start,frames:this.audio.sampleRate*2}); }
+        catch { if (this.waveWorker===worker) this.stopWave(); }
+      };
+      worker.onmessage = ({data:message}) => {
+        if (this.waveWorker!==worker) return; // Track or sound model changed.
+        if (message.type==='ready') request(0);
+        else if (message.type==='overview') {
+          this.mergePeaks(message.first, message.levels);
+          if (this.waveWorker!==worker) return;
+          const next=message.start+message.frames;
+          if (message.frames && next<this.totalFrames) request(next);
+          else this.stopWave();
+        } else if (message.type==='error') this.stopWave();
+      };
+      worker.onerror = event => { event.preventDefault?.(); if (this.waveWorker===worker) this.stopWave(); };
+      const copy=this.moduleBytes.slice(0);
+      worker.postMessage({type:'init',rate:this.audio.sampleRate,model:this.model,module:copy}, [copy]);
+    } catch { if (this.waveWorker===worker) this.stopWave(); }
   }
   continuous() {
     // Repeating a one-item queue must not re-download or restart its natural loop.

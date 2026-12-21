@@ -1,4 +1,5 @@
 import { songTimeline } from './mod.js';
+import { waveformLevels } from './waveform-levels.js';
 let ex, moduleBytes, program, rate, cursor = 0, timeline, model = 'A500';
 function upload(bytes) {
   if (bytes.length > ex.ust_scratch_size()) throw new Error('File exceeds replay engine memory.');
@@ -58,6 +59,16 @@ self.onmessage = async ({data: msg}) => {
       const left = new Float32Array(count), right = new Float32Array(count);
       render(count, left, right);
       self.postMessage({type:'audio', id:msg.id, start, left, right}, [left.buffer, right.buffer]);
+    } else if (msg.type === 'overview') {
+      // A separate worker renders the overview without keeping or transferring PCM.
+      const start = Math.max(0, Math.min(timeline.frames, msg.start));
+      if (start < cursor) reset();
+      if (start > cursor) render(start - cursor);
+      const count = Math.max(0, Math.min(msg.frames, timeline.frames - cursor));
+      const left = new Float32Array(count), right = new Float32Array(count);
+      render(count, left, right);
+      const {first,levels} = waveformLevels(start, {left,right}, rate, timeline.frames);
+      self.postMessage({type:'overview', start, frames:count, first, levels}, [levels.buffer]);
     }
   } catch (err) { self.postMessage({type:'error', message:err.message || String(err), id:msg.id}); }
 };

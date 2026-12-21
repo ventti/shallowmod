@@ -472,10 +472,12 @@ function drawWave() {
   const colors={played:style.getPropertyValue('--wave-played').trim()||'#f3f4f6',rendered:style.getPropertyValue('--wave-rendered').trim()||'#989aa2',pending:style.getPropertyValue('--wave-pending').trim()||'rgba(255,255,255,.1)'};
   const barW=Math.max(2,Math.round(3*ratio)), gap=Math.max(1,Math.round(ratio)), count=Math.floor(w/(barW+gap)), total=Math.max(1,Math.ceil(player.duration*10));
   for(let i=0;i<count;i++) {
-    const a=Math.floor(i*total/count), b=Math.max(a+1,Math.ceil((i+1)*total/count));let peak=0,known=false;
-    for(let j=a;j<b;j++)if(player.peaks.has(j)){known=true;peak=Math.max(peak,player.peaks.get(j));}
+    const a=Math.floor(i*total/count), b=Math.max(a+1,Math.ceil((i+1)*total/count));let energy=0,known=0;
+    for(let j=a;j<b;j++)if(player.peaks.has(j)){const level=player.peaks.get(j);energy+=level*level;known++;}
     ctx.fillStyle=i/count<player.position/(player.duration||1)?colors.played:known?colors.rendered:colors.pending;
-    const height=known?Math.max(2*ratio,Math.min(1,peak*3)*h):2*ratio;
+    // Average bucket energy when a bar spans several slices, retaining the
+    // overall dynamics of long tracks instead of emphasizing their loudest hit.
+    const height=known?Math.max(2*ratio,Math.min(1,Math.sqrt(energy/known)*2.5)*h):2*ratio;
     ctx.fillRect(i*(barW+gap),(h-height)/2,barW,height);
   }
   canvas.setAttribute('aria-valuemax',String(Math.round(player.duration||0)));canvas.setAttribute('aria-valuenow',String(Math.round(player.position||0)));canvas.setAttribute('aria-valuetext',`${fmt(player.position)} of ${fmt(player.duration)}`);
