@@ -55,18 +55,25 @@ export class Player extends EventTarget {
     return this.context;
   }
   startOutput() {
-    const resumed = this.audio.resume();
+    const context = this.audio;
     const output = this.sessionAudio;
-    if (!output) return resumed;
-    if (!this.outputStart && output.paused) {
+    if (output?.paused && !this.outputStart) {
       const starting = output.play();
       this.outputStart = starting;
-      const settled = () => { if (this.outputStart === starting) this.outputStart = null; };
-      starting.then(settled, settled);
+      starting.catch(error => {
+        // Loading retries when the renderer is ready. A canceled start belongs
+        // to an earlier Play and must not interrupt a later one.
+        if (error.name !== 'AbortError' && this.outputStart === starting &&
+            this.workerReady && this.wantPlay && this.sessionDestination) {
+          this.setState('error', 'Audio output could not start. Tap Play to retry.');
+        }
+      }).finally(() => {
+        if (this.outputStart === starting) this.outputStart = null;
+      });
     }
-    if (!this.outputStart) return resumed;
-    const started = this.sessionDestination ? this.outputStart : this.outputStart.catch(() => {});
-    return Promise.all([resumed, started]);
+    // The stream element can wait for PCM before resolving play(). Resume the
+    // context so the scheduler can feed it while that promise is still pending.
+    return context.resume();
   }
   pauseOutput() {
     this.outputStart = null;
@@ -295,7 +302,8 @@ export class Player extends EventTarget {
   play() {
     if (!this.current) return;
     if (this.wantPlay) {
-      if (this.state === 'playing' && this.audio.state !== 'running') return this.start();
+      if (this.state === 'playing' &&
+          (this.audio.state !== 'running' || (this.sessionDestination && this.sessionAudio.paused))) return this.start();
       return;
     }
     if (this.state === 'error') return this.load(true);
