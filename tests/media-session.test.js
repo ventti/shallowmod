@@ -41,16 +41,18 @@ test('system media actions and metadata follow the active MOD', async t => {
     ['play'], ['pause'], ['pause'], ['next'], ['previous'], ['seek',40], ['seek',25], ['seek',60],
   ]);
 
-  const track = title => emit('track',{item:{path:`Protracker/Test/${title}.mod`,title,author:'Test',
-    demozoo:{authors:['Credited Artist'],groups:['Crew']}}});
+  const track = (title, overrides = {}) => emit('track',{item:{path:`Protracker/Test/${title}.mod`,title,author:'Test',
+    demozoo:{authors:['Credited Artist'],groups:['Crew']},...overrides}});
+  const result = {id:1, party:'Assembly', event_date:'1994-08-05', ranking:'2', position:3};
   player.duration = 0;
   track('First');
-  track('Second');
+  track('Second', {competitionResults:[result]});
   assert.equal(positions.at(-1), undefined);
   images[1].onload();
   await Promise.resolve();
   assert.equal(session.metadata.title,'Second');
   assert.equal(session.metadata.artist,'Credited Artist / Crew');
+  assert.equal(session.metadata.album,'Assembly 1994 · 2nd place');
   assert.equal(session.metadata.artwork[0].sizes,'512x512');
   images[0].onload();
   await Promise.resolve();
@@ -61,6 +63,22 @@ test('system media actions and metadata follow the active MOD', async t => {
   await Promise.resolve();
   assert.equal(session.metadata.title,'Cover unavailable');
   assert.equal(session.metadata.artwork,undefined);
+  assert.equal(session.metadata.album,'ShallowMOD');
+
+  const cases = [
+    ['Year in party name', {demozoo:{competitions:[{...result, party:'Assembly 1994'}]}}, 'Assembly 1994 · 2nd place'],
+    ['Matched Scene.org year', {competitionResults:[{...result, event_date:null}], sceneorg:{results:[result]}}, 'Assembly 1994 · 2nd place'],
+    ['Missing year and placing', {competitionResults:[{...result, event_date:null, ranking:''}]}, 'Assembly'],
+    ['Needs curation', {competitionResults:[result], sceneorg:{needsCuration:true}}, 'ShallowMOD'],
+    ['Multiple parties', {competitionResults:[result, {...result, party:'The Party'}]}, 'ShallowMOD'],
+    ['Release date only', {releaseDate:'1994-08-05'}, 'ShallowMOD'],
+  ];
+  for (const [title, metadata, album] of cases) {
+    track(title, metadata);
+    images.at(-1).onload();
+    await Promise.resolve();
+    assert.equal(session.metadata.album, album, title);
+  }
 
   Object.assign(player,{duration:90,position:30});
   emit('state',{state:'paused'});
