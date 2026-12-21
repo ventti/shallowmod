@@ -159,6 +159,24 @@ jobs:
               raise SystemExit('Full Scene.org import produced no competition results')
           print(f'Preserved {old_matches:,} DemoZoo track records and imported {results:,} Scene.org results')
           PY
+      # The checksum manifest is metadata only. A failed or incomplete download
+      # must not publish a catalogue with invalidated matches.
+      - name: Download Modland checksums
+        run: >-
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 67108864
+          https://modland.com/pub/documents/allmods_md5.zip --output "$RUNNER_TEMP/modland-md5.zip"
+      - name: Preserve hash-matched Mod Archive metadata
+        run: >-
+          python3 tools/modarchive.py prepare --index "$RUNNER_TEMP/index.json"
+          --hashes "$RUNNER_TEMP/modland-md5.zip" --previous "$RUNNER_TEMP/previous-index.json"
+          --min-tracks 50000
+      - name: Refresh Mod Archive matches
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          MODARCHIVE_API_KEY: ${{ secrets.MODARCHIVE_API_KEY }}
+        run: >-
+          python3 tools/modarchive.py sync --index "$RUNNER_TEMP/index.json"
+          --hashes "$RUNNER_TEMP/modland-md5.zip" --limit 20
       - name: Assemble static site
         run: python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json"
       - run: npm run test:browser

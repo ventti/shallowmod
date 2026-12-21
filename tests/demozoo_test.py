@@ -3,6 +3,7 @@ import datetime as dt
 import importlib.util
 import io
 import os
+import re
 import sys
 import http.server
 import threading
@@ -75,12 +76,36 @@ class SeedTests(unittest.TestCase):
     def test_extracts_only_unique_direct_music_matches_and_date_precision(self):
         seed = demozoo.seed_from_dump(catalogue(A, B, C), fixture_dump(), '2026-12-19')
         self.assertEqual(seed['known'], [A, B, C])
-        self.assertEqual(seed['records'], {A: metadata(title='Great\tSong', groups=['Image'], tags=['chiptune'], competitions=[{'id':21,'party_id':31,'party':'Party 2026','name':'Chip music','position':2,'ranking':'2','score':'10','event_date':'2026-08-21'}])})
+        self.assertEqual(seed['records'], {A: metadata(title='Great\tSong', groups=['Image'], competitions=[{'id':21,'party_id':31,'party':'Party 2026','name':'Chip music','position':2,'ranking':'2','score':'10','event_date':'2026-08-21'}])})
         self.assertEqual(seed['source'], demozoo.DUMP_SOURCE)
         self.assertEqual(demozoo.date_string('1991-03-01', 'y'), '1991')
         self.assertEqual(demozoo.date_string('1991-03-01', 'd'), '1991-03-01')
         self.assertIsNone(demozoo.date_string('2021-02-29', 'd'))
         self.assertIsNone(demozoo.date_string(r'\N', 'd'))
+
+    def test_tags_are_not_required_or_imported(self):
+        dump = fixture_dump().getvalue()
+        for name in ('django_content_type', 'taggit_tag', 'taggit_taggeditem'):
+            dump = re.sub(r'COPY public\.' + name + r' \(.*?\) FROM stdin;\n.*?\\\.\n', '', dump, flags=re.S)
+            self.assertNotIn('COPY public.' + name + ' ', dump)
+        seed = demozoo.seed_from_dump(catalogue(A, B, C), io.StringIO(dump), '2026-12-19')
+        self.assertNotIn('tags', seed['records'][A])
+        result = response(); del result['results'][0]['tags']
+        self.assertNotIn('tags', demozoo.api_record(result))
+        self.assertNotIn('tags', demozoo.record({**metadata(), 'tags': ['ignored']}))
+        self.assertNotIn('tag_schema', seed)
+        seed['cross_archive_schema'] = 2
+        with self.assertRaises(ValueError): demozoo.seed_data(seed)
+
+    def test_prepare_drops_legacy_tags_without_losing_credits_or_placings(self):
+        seed = demozoo.seed_from_dump(catalogue(A, B, C), fixture_dump(), '2026-12-19')
+        old = demozoo.prepare_index(catalogue(A, B, C), seed)
+        old['tracks'][0][2]['tags'] = ['bad tag']
+        expected = {k:v for k,v in old['tracks'][0][2].items() if k != 'tags'}
+        prepared = demozoo.prepare_index(catalogue(A, B, C), seed, old)
+        self.assertEqual(prepared['tracks'][0][2], expected)
+        legacy = dict(seed, tag_schema=1); legacy.pop('cross_archive_schema')
+        self.assertNotIn('tags', demozoo.seed_data(legacy)[1][A])
 
     def test_release_affiliations_round_trip_and_legacy_records_remain_valid(self):
         old = metadata()
@@ -122,18 +147,18 @@ class SeedTests(unittest.TestCase):
                                ('Protracker/Captain/broken dreams.mod',
                                 {'id': 6769, 'title': 'Broken Dreams', 'authors': ['Captain'], 'date': '1993-07-31', 'groups': ['Frantic']})]:
             self.assertEqual({k: records[path][k] for k in expected}, expected)
-            self.assertIsInstance(records[path]['tags'],list);self.assertIsInstance(records[path]['competitions'],list)
+            self.assertNotIn('tags',records[path]);self.assertIsInstance(records[path]['competitions'],list)
         example=records['Protracker/Virgill/that meme again.mod']
         self.assertEqual(example['id'],396564);self.assertEqual(example['date'],'2026-08-22')
-        self.assertIn('uk-garage',example['tags']);self.assertEqual(example['competitions'][0]['party'],'Evoke 2026')
+        self.assertNotIn('tags',example);self.assertEqual(example['competitions'][0]['party'],'Evoke 2026')
         self.assertEqual(example['competitions'][0]['ranking'],'2');self.assertEqual(example['match']['kind'],'sceneorg')
-        self.assertEqual(seed['credit_schema'],1);self.assertEqual(seed['tag_schema'],1);self.assertEqual(seed['competition_schema'],1)
+        self.assertEqual(seed['credit_schema'],1);self.assertEqual(seed['cross_archive_schema'],1);self.assertEqual(seed['competition_schema'],1)
 
     def test_rejects_incomplete_and_out_of_order_dump(self):
         with self.assertRaises(ValueError): demozoo.seed_from_dump(catalogue(A), io.StringIO(''), '2026-12-19')
         with self.assertRaises(ValueError):
             demozoo.seed_from_dump(catalogue(A), io.StringIO(table('productions_productionlink', 'id', [])), '2026-12-19')
-        truncated = fixture_dump().getvalue().rsplit('\\.\n', 1)[0]
+        truncated = fixture_dump().getvalue().split('COPY public.sceneorg_file', 1)[0] + 'COPY public.sceneorg_file (id, path, is_deleted, size) FROM stdin;\n'
         with self.assertRaises(ValueError): demozoo.seed_from_dump(catalogue(A), io.StringIO(truncated), '2026-12-19')
 
 class MergeTests(unittest.TestCase):
@@ -216,7 +241,7 @@ class UpdateTests(unittest.TestCase):
         params = urllib.parse.parse_qs(parsed.query)
         self.assertEqual(params['link_url'], ['https://modland.com/pub/modules/' + D])
         self.assertEqual(params['supertype'], ['music'])
-        self.assertIn('author_affiliation_nicks', params['fields'][0])
+        self.assertIn('author_affiliation_nicks', params['fields'][0]);self.assertNotIn('tags', params['fields'][0].split(','))
         with self.assertRaises(ValueError): demozoo.query_url('Other/A/track.xm')
 
     def test_bounded_selective_lookups_and_at_least_one_second_between(self):
@@ -227,7 +252,7 @@ class UpdateTests(unittest.TestCase):
         result, count, failed = demozoo.update_index(self.index(), 'private', limit=2, fetcher=fetch, sleeper=sleeps.append)
         self.assertEqual((count, failed), (2, False))
         self.assertEqual(sleeps, [1.1])
-        self.assertEqual(result['tracks'][1], [D, 123, metadata(2, title='New Song', date='2000', groups=[], tags=[], competitions=[])])
+        self.assertEqual(result['tracks'][1], [D, 123, metadata(2, title='New Song', date='2000', groups=[], competitions=[])])
         self.assertEqual(result['tracks'][2], [E, 123])
         self.assertEqual(result['demozoo']['pending'], [F])
         self.assertTrue(all(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['link_url'][0].endswith(path)
@@ -625,7 +650,7 @@ class ReconciliationTests(unittest.TestCase):
             return timestamp('2027-02-19T02:38:00Z')
         result,status=demozoo.reconcile_index(self.index(),now=timestamp('2027-02-19T03:17:00Z'),downloader=download)
         self.assertEqual(status,'updated')
-        self.assertEqual(result['tracks'], [[A,123,metadata(title='Great\tSong',groups=['Image'],tags=['chiptune'],competitions=[{'id':21,'party_id':31,'party':'Party 2026','name':'Chip music','position':2,'ranking':'2','score':'10','event_date':'2026-08-21'}])],[B,123],[C,123]])
+        self.assertEqual(result['tracks'], [[A,123,metadata(title='Great\tSong',groups=['Image'],competitions=[{'id':21,'party_id':31,'party':'Party 2026','name':'Chip music','position':2,'ranking':'2','score':'10','event_date':'2026-08-21'}])],[B,123],[C,123]])
         self.assertEqual(result['demozoo']['pending'],[C])
         self.assertEqual(result['demozoo']['cursor'],'2027-02-18T02:38:00Z')
         self.assertEqual(result['demozoo']['reconciled'],'2027-02-19')
@@ -721,7 +746,7 @@ class CrossArchiveTests(unittest.TestCase):
         seed = demozoo.seed_from_dump(self.catalogue(),self.dump(),'2026-12-19')
         value = seed['records'][self.path]
         self.assertEqual(value['match'],{'kind':'sceneorg','path':self.source,'size':4096})
-        self.assertEqual(value['tags'],['style']);self.assertEqual(value['competitions'],[])
+        self.assertNotIn('tags',value);self.assertEqual(value['competitions'],[])
         self.assertEqual(demozoo.seed_from_dump(self.catalogue(),self.dump(deleted='t'),'2026-12-19')['records'],{})
         self.assertEqual(demozoo.seed_from_dump(self.catalogue('Protracker/Bob/loop song.mod'),self.dump(),'2026-12-19')['records'],{})
         self.assertEqual(demozoo.seed_from_dump(self.catalogue(self.path,'Protracker/Alice/nested/loop_song.mod'),self.dump(),'2026-12-19')['records'],{})
@@ -757,6 +782,8 @@ class CrossArchiveTests(unittest.TestCase):
         old_seed={'version':1,'source':demozoo.DUMP_SOURCE,'exported':'2026-12-19','known':[self.path],'records':{}}
         old=demozoo.prepare_index(base,old_seed)
         prepared=demozoo.prepare_index(base,seed,old)
+        legacy=dict(seed,tag_schema=1);legacy.pop('cross_archive_schema')
+        self.assertEqual(demozoo.prepare_index(base,legacy,old)['demozoo']['pending'],[self.path])
         self.assertEqual(prepared['tracks'],[[self.path,4096]])
         self.assertEqual(prepared['demozoo']['pending'],[self.path])
         self.assertEqual(prepared['demozoo']['candidates'][self.path]['id'],1)
@@ -830,7 +857,7 @@ class EventDateTests(unittest.TestCase):
         seed=demozoo.seed_from_dump(catalogue(A,B,C),fixture_dump(),'2026-12-19')
         legacy={'id':21,'party_id':31,'party':'Party 2026','name':'Chip music','position':2,'ranking':'2','score':'10'}
         def previous(comp):
-            return {'source':demozoo.SOURCE,'tracks':[[A,123,metadata(title='Changed',groups=['Image'],tags=['chiptune'],competitions=[comp])],[B,123],[C,123]],
+            return {'source':demozoo.SOURCE,'tracks':[[A,123,metadata(title='Changed',groups=['Image'],competitions=[comp])],[B,123],[C,123]],
                     'demozoo':{'version':1,'pending':[],'cursor':'2026-12-19T00:00:00Z','reconciled':'2026-12-19'}}
         updated=demozoo.prepare_index(catalogue(A,B,C),seed,previous(legacy))
         self.assertEqual(updated['tracks'][0][2]['title'],'Changed');self.assertEqual(updated['tracks'][0][2]['competitions'][0]['event_date'],'2026-08-21')

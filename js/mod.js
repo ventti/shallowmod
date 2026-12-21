@@ -6,15 +6,19 @@ export function archiveURL(path) {
 export function isArchivePath(path) {
   return typeof path === 'string' && path.startsWith('Protracker/') && path.toLowerCase().endsWith('.mod') && path.split('/').length >= 3 && path.split('/').every(p => p && p !== '.' && p !== '..');
 }
-export function metadata(path, size = 0, dz = null) {
+export function metadata(path, size = 0, dz = null, ma = null) {
   const parts = path.split('/');
   const item = { path, size, title: parts.at(-1).replace(/\.mod$/i, ''), author: parts[1], dir: parts.slice(0, -1).join('/') };
+  if (ma && Number.isSafeInteger(ma.id) && ma.id > 0 && ma.size === size) {
+    const clean = value => typeof value === 'string' ? value.trim().slice(0, 255) : '';
+    item.modarchive = {id:ma.id, title:clean(ma.title), genre:clean(ma.genre)};
+    if (item.modarchive.title) item.title = item.modarchive.title;
+  }
   if (dz && Number.isSafeInteger(dz.id) && dz.id > 0) {
     item.demozoo = {id:dz.id, title:typeof dz.title==='string'?dz.title.trim():'',
       authors:Array.isArray(dz.authors)?dz.authors.filter(a=>typeof a==='string'):[],
       groups:Array.isArray(dz.groups)?dz.groups.filter(g=>typeof g==='string'):[],
       date:typeof dz.date==='string'?dz.date:'',
-      tags:Array.isArray(dz.tags)?dz.tags.filter(t=>typeof t==='string'&&t.trim()&&t.length<=255):[],
       competitions:Array.isArray(dz.competitions)?dz.competitions.filter(c=>c&&Number.isSafeInteger(c.id)&&c.id>0&&Number.isSafeInteger(c.party_id)&&c.party_id>0&&typeof c.party==='string'&&c.party.length<=255&&typeof c.name==='string'&&c.name.length<=255&&typeof c.ranking==='string'&&c.ranking.length<=32).map(c=>({id:c.id,party_id:c.party_id,party:c.party,name:c.name,ranking:c.ranking,...(typeof c.score==='string'?{score:c.score}:{}),position:Number.isSafeInteger(c.position)?c.position:null,...(Object.prototype.hasOwnProperty.call(c,'event_date')?{event_date:c.event_date}: {})})):[]};
     if (item.demozoo.title) item.title = item.demozoo.title;
   }

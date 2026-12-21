@@ -9,9 +9,8 @@ export function formatRanking(value) {
 }
 
 export function trackTags(item) {
-  const entries = new Map();
-  for (const tag of item?.demozoo?.tags || []) if (tag && !entries.has(tag)) entries.set(tag, {id:`tag:${tag}`, label:tag, group:'Tags'});
-  return [...entries.values()];
+  const genre = item?.modarchive?.genre;
+  return genre ? [{id:`genre:${genre}`, label:genre, group:'Mod Archive genres'}] : [];
 }
 
 export function createTagIndex(tracks) {

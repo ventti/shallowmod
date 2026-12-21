@@ -85,12 +85,6 @@ def record(value):
                 or any(not isinstance(g, str) or len(g) > 255 for g in groups)):
             raise ValueError('Invalid Demozoo affiliations')
         result['groups'] = groups
-    if 'tags' in value:
-        tags = value['tags']
-        if (not isinstance(tags, list) or len(tags) > 100
-                or any(not isinstance(t, str) or len(t) > 255 for t in tags)):
-            raise ValueError('Invalid Demozoo tags')
-        result['tags'] = tags
     if 'competitions' in value:
         competitions = value['competitions']
         if not isinstance(competitions, list) or len(competitions) > 100:
@@ -170,32 +164,30 @@ def copy_text(value):
 
 
 def seed_from_dump(index, stream, exported):
-    """Extract direct links and unambiguous title/size/artist matches with tags."""
+    """Extract direct links and unambiguous title/size/artist matches."""
     paths = index_paths(index)
     wanted = set(paths)
     candidates_by_title = defaultdict(list)
     for path, size, *_ in index['tracks']:
         title = match_name(re.sub(r'\.mod$', '', path.rsplit('/', 1)[-1], flags=re.I))
         if len(title) >= 4 and size > 1084: candidates_by_title[(size, title)].append(path)
-    nicks, music, tag_names, scene_files, competitions, parties = {}, {}, {}, {}, {}, {}
-    authors, groups, links, tagged, scene_links, placings = defaultdict(list), defaultdict(list), defaultdict(set), defaultdict(list), defaultdict(set), defaultdict(list)
+    nicks, music, scene_files, competitions, parties = {}, {}, {}, {}, {}
+    authors, groups, links, scene_links, placings = defaultdict(list), defaultdict(list), defaultdict(set), defaultdict(set), defaultdict(list)
     required = {'demoscene_nick', 'productions_production', 'productions_production_author_nicks',
                 'productions_production_author_affiliation_nicks', 'productions_productionlink',
-                'django_content_type', 'taggit_tag', 'taggit_taggeditem', 'sceneorg_file',
+                'sceneorg_file',
                 'parties_party', 'parties_competition', 'parties_competitionplacing'}
-    found, production_type = set(), None
+    found = set()
     for line in stream:
         match = COPY.match(line)
         if not match or match.group(1) not in required:
             continue
         table, columns = match.group(1), match.group(2).split(', ')
         if table in {'productions_production_author_nicks', 'productions_production_author_affiliation_nicks',
-                     'productions_productionlink', 'taggit_taggeditem'} and 'productions_production' not in found:
+                     'productions_productionlink'} and 'productions_production' not in found:
             raise ValueError('Demozoo COPY tables are out of order')
         if table == 'sceneorg_file' and 'productions_productionlink' not in found:
             raise ValueError('Demozoo file table is out of order')
-        if table == 'taggit_taggeditem' and ('django_content_type' not in found or 'taggit_tag' not in found):
-            raise ValueError('Demozoo tag tables are out of order')
         if table in found:
             raise ValueError('Duplicate Demozoo COPY table')
         found.add(table)
@@ -206,11 +198,7 @@ def seed_from_dump(index, stream, exported):
             values = line.rstrip('\r\n').split('\t')
             if len(values) != len(columns):
                 raise ValueError('Malformed Demozoo COPY row')
-            if table == 'django_content_type':
-                if values[pos['app_label']] == 'productions' and values[pos['model']] == 'production':
-                    if production_type is not None: raise ValueError('Duplicate production content type')
-                    production_type = values[pos['id']]
-            elif table == 'parties_party':
+            if table == 'parties_party':
                 parties[values[pos['id']]] = (copy_text(values[pos['name']]) or '',
                     date_string(values[pos['start_date_date']], values[pos['start_date_precision']]))
             elif table == 'parties_competition':
@@ -245,15 +233,9 @@ def seed_from_dump(index, stream, exported):
                 size = values[pos['size']]
                 if path in scene_links and values[pos['is_deleted']] == 'f' and size.isdecimal():
                     scene_files[path] = int(size)
-            elif table == 'taggit_tag':
-                tag_names[values[pos['id']]] = copy_text(values[pos['name']]) or ''
-            elif table == 'taggit_taggeditem':
-                ident = values[pos['object_id']]
-                if values[pos['content_type_id']] == production_type and ident in music:
-                    tagged[ident].append(values[pos['tag_id']])
         else:
             raise ValueError('Truncated Demozoo COPY table')
-    if found != required or production_type is None:
+    if found != required:
         raise ValueError('Demozoo dump is missing required COPY tables')
     # Require unique source and destination candidates; a direct Modland link
     # and a disagreeing inferred link make the path ambiguous too.
@@ -283,7 +265,6 @@ def seed_from_dump(index, stream, exported):
         title, date = music[ident]
         names = list(dict.fromkeys(nicks[n] for n in authors[ident] if nicks.get(n)))
         affiliations = list(dict.fromkeys(nicks[n] for n in groups[ident] if nicks.get(n)))
-        tags = list(dict.fromkeys(tag_names[t] for t in tagged[ident] if tag_names.get(t)))
         results = []
         for comp_id, position, ranking, score in placings[ident]:
             if comp_id not in competitions: raise ValueError('Missing competition')
@@ -294,11 +275,11 @@ def seed_from_dump(index, stream, exported):
                             'name': comp_name, 'position': position, 'ranking': ranking, 'score': score,
                             'event_date': event_date})
         value = {'id': int(ident), 'title': title, 'authors': names,
-                 'date': date, 'groups': affiliations, 'tags': tags, 'competitions': results}
+                 'date': date, 'groups': affiliations, 'competitions': results}
         if path in matches and ident not in direct.get(path, set()):
             value['match'] = matches[path]
         records[path] = record(value)
-    return {'version': 1, 'credit_schema': 1, 'tag_schema': 1, 'competition_schema': 1, 'event_date_schema': 1, 'source': DUMP_SOURCE, 'exported': exported,
+    return {'version': 1, 'credit_schema': 1, 'cross_archive_schema': 1, 'competition_schema': 1, 'event_date_schema': 1, 'source': DUMP_SOURCE, 'exported': exported,
             'known': paths, 'records': records}
 
 
@@ -316,9 +297,10 @@ def seed_data(seed):
     if 'credit_schema' in seed:
         if seed['credit_schema'] != 1 or any(not isinstance(value, dict) or 'groups' not in value for value in records.values()):
             raise ValueError('Invalid Demozoo seed credit schema')
-    if 'tag_schema' in seed:
-        if seed['tag_schema'] != 1 or any(not isinstance(value, dict) or 'tags' not in value for value in records.values()):
-            raise ValueError('Invalid Demozoo seed tag schema')
+    # Legacy tag_schema also marked snapshots with cross-archive candidates.
+    for schema in ('tag_schema', 'cross_archive_schema'):
+        if schema in seed and seed[schema] != 1:
+            raise ValueError('Invalid Demozoo seed candidate schema')
     if 'competition_schema' in seed:
         if seed['competition_schema'] != 1 or any(not isinstance(value, dict) or 'competitions' not in value for value in records.values()):
             raise ValueError('Invalid Demozoo seed competition schema')
@@ -450,7 +432,7 @@ def prepare_index(index, seed, previous=None, min_tracks=1):
                     snapshot = utc_time(seed_date + 'T00:00:00Z')
                     state['cursor'] = time_text(min(utc_time(state['cursor']), snapshot))
                     state.pop('window', None)
-            for field, schema in (('tags', 'tag_schema'), ('competitions', 'competition_schema')):
+            for field, schema in (('competitions', 'competition_schema'),):
                 if seed.get(schema) != 1: continue
                 for path, value in list(metadata.items()):
                     if field in value: continue
@@ -479,7 +461,7 @@ def prepare_index(index, seed, previous=None, min_tracks=1):
     current_set = set(current)
     excluded = set(state.get('excluded', []))
     current_sizes = {row[0]: row[1] for row in index['tracks']}
-    if seed.get('tag_schema') == 1 and state.get('candidate_seed') != seed_date:
+    if (seed.get('cross_archive_schema') == 1 or seed.get('tag_schema') == 1) and state.get('candidate_seed') != seed_date:
         for path, value in seeded.items():
             if (path in current_set and path not in excluded and path not in metadata and value.get('match')
                     and current_sizes[path] == value['match']['size']):
@@ -524,9 +506,7 @@ def api_record(data):
         raise ValueError('Invalid Demozoo result')
     item = data['results'][0]
     nicks, affiliations = item.get('author_nicks'), item.get('author_affiliation_nicks')
-    tags, raw_competitions = item.get('tags'), item.get('competition_placings')
-    if not isinstance(tags, list) or any(not isinstance(t, str) for t in tags):
-        raise ValueError('Invalid Demozoo tags')
+    raw_competitions = item.get('competition_placings')
     if not isinstance(raw_competitions, list): raise ValueError('Invalid competition placings')
     competitions = []
     for placing in raw_competitions:
@@ -547,7 +527,7 @@ def api_record(data):
     return record({'id': item.get('id'), 'title': item.get('title'),
                    'authors': list(dict.fromkeys(n['name'] for n in nicks if n['name'])),
                    'groups': list(dict.fromkeys(n['name'] for n in affiliations if n['name'])), 'date': date,
-                   'tags': list(dict.fromkeys(t for t in tags if t)), 'competitions': competitions})
+                   'competitions': competitions})
 
 
 def query_url(path, match=None):
@@ -558,7 +538,7 @@ def query_url(path, match=None):
     if match is not None and (not isinstance(match, dict) or match.get('kind') != 'sceneorg' or not valid_scene_path(match.get('path'))):
         raise ValueError('Invalid cross-archive match')
     url = 'https://files.scene.org/view' + urllib.parse.quote(match['path'], safe='/') if match else 'https://modland.com/pub/modules/' + path
-    params = {'supertype': 'music', 'link_url': url, 'fields': 'id,title,author_nicks,author_affiliation_nicks,release_date,tags,competition_placings'}
+    params = {'supertype': 'music', 'link_url': url, 'fields': 'id,title,author_nicks,author_affiliation_nicks,release_date,competition_placings'}
     return API + '?' + urllib.parse.urlencode(params)
 
 

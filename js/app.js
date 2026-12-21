@@ -125,7 +125,7 @@ function resultText(result) {
 function moduleInfoView(item) {
   const state=trackInfo?.path===item.path?trackInfo:null, data=state?.data, header=data?.header;
   const size=data?.size || item.size;
-  const dz=item.demozoo, scene=item.sceneorg, byline=demozooByline(dz);
+  const dz=item.demozoo, scene=item.sceneorg, ma=item.modarchive, byline=demozooByline(dz);
   const rows=[infoRow('Composer (Modland folder)',item.author),infoRow('File',item.path,true),
     ...(size?[infoRow('File size',bytesText(size))]:[]),
     ...(byline?[infoRow('Credits',byline)]:dz?.groups.length?[infoRow('Affiliations',dz.groups.join(' ^ '))]:[]),
@@ -143,6 +143,7 @@ function moduleInfoView(item) {
       return sceneSource('Competition (Scene.org)',c.url,resultText(c)+dates,charts.competitions.has(c.id)?c.id:null);
     }),
     ...(dz?[`<ion-item><ion-label class="ion-text-wrap"><p>Source</p><a href="https://demozoo.org/music/${dz.id}/" target="_blank" rel="noopener noreferrer" aria-label="View song information source (opens in a new tab)">View source</a></ion-label></ion-item>`]:[]),
+    ...(ma?[`<ion-item><ion-label class="ion-text-wrap"><p>Source</p><a href="https://modarchive.org/index.php?request=view_by_moduleid&amp;query=${ma.id}" target="_blank" rel="noopener noreferrer" aria-label="View on The Mod Archive (opens in a new tab)">The Mod Archive</a></ion-label></ion-item>`]:[]),
     ...(header?[infoRow('Title in module',header.title||'Untitled'),infoRow('Format',`4-channel MOD (${header.signature})`),infoRow('Song length',`${header.positions} ${header.positions===1?'position':'positions'}`),infoRow('Patterns used',header.patterns)]:[])].join('');
   let content='';
   if(state?.status==='loading') content='<div class="info-loading" role="status" aria-live="polite"><ion-spinner name="crescent"></ion-spinner><span>Loading module information…</span></div>';
@@ -534,7 +535,7 @@ async function loadIndex() {
   try {
     const response=await fetch('data/index.json');if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const data=await response.json();
-    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>metadata(path,size,dz));
+    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>metadata(path,size,dz,data.modarchive?.records?.[path]));
     enrichFromSceneOrg(tracks,data.sceneorg);
     for(const t of tracks){
       const byline=demozooByline(t.demozoo);
