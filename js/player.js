@@ -1,4 +1,4 @@
-import { archiveURL } from './mod.js';
+import { fetchModule } from './archive.js';
 import { parseMODHeader } from './module-info.js';
 import { DEFAULT_MODEL, DEFAULT_MIX, validModel, validMix, stereoGains } from './sound-settings.js';
 import { createSessionAudio } from './session-audio.js';
@@ -125,9 +125,9 @@ export class Player extends EventTarget {
     else this.pauseOutput();
     this.abort = new AbortController();
     try {
-      const response = await fetch(archiveURL(item.path), {signal:this.abort.signal, cache:'no-store'});
-      if (!response.ok) throw new Error(`Modland download failed (HTTP ${response.status}).`);
-      const data = await response.arrayBuffer();
+      const {bytes:data} = await fetchModule(item, {signal:this.abort.signal, onFallback:source=>{
+        if (gen===this.generation) this.setState('loading',`Trying ${source}…`);
+      }});
       if (gen !== this.generation) return;
       try {
         this.moduleInfo = {path:item.path, header:parseMODHeader(new Uint8Array(data)), size:data.byteLength};

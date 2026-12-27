@@ -57,16 +57,16 @@ async function main(){
   assert(keys.some(k=>k.includes('@ionic/core@9.0.4/')),'Ionic CDN assets cached');
   // Only explicit shell URLs are saved, even when arbitrary endpoints and
   // sensitive data resemble ordinary GETs or the network request has a query.
-  for(const pattern of ['https://modland.com/**','https://firestore.googleapis.com/**','https://firebaseappcheck.googleapis.com/**']) await page.route(pattern,route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'},body:'private network data'}));
+  for(const pattern of ['https://modland.com/**','https://ftp.modland.com/**','https://api.modarchive.org/**','https://archive.org/**','https://**.archive.org/**','https://firestore.googleapis.com/**','https://firebaseappcheck.googleapis.com/**']) await page.route(pattern,route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'},body:'private network data'}));
   await page.evaluate(async()=>{
-    for(const url of ['https://modland.com/test.mod','https://firestore.googleapis.com/test','https://firebaseappcheck.googleapis.com/test']) await fetch(url);
+    for(const url of ['https://modland.com/test.mod','https://ftp.modland.com/test.mod','https://api.modarchive.org/test.mod','https://archive.org/test.mod','https://ia801907.us.archive.org/test.mod','https://firestore.googleapis.com/test','https://firebaseappcheck.googleapis.com/test']) await fetch(url);
     await fetch('/api/private?token=secret');await fetch('/song.mod',{cache:'no-store'});
     await fetch('/css/app.css?private=secret');await fetch('/api/private',{method:'POST'});
     await fetch('/js/help.js',{headers:{Range:'bytes=0-10'}});
     await fetch('/js/help.js',{cache:'no-store'});
   });
   keys=await cached(page);
-  assert(!keys.some(k=>/private|secret|song\.mod|modland\.com|firestore\.googleapis\.com|firebaseappcheck\.googleapis\.com/.test(k)),JSON.stringify(keys));
+  assert(!keys.some(k=>/private|secret|song\.mod|modland\.com|modarchive\.org|archive\.org|firestore\.googleapis\.com|firebaseappcheck\.googleapis\.com/.test(k)),JSON.stringify(keys));
   assert(requests.some(([m,p,q])=>m==='GET'&&p==='/css/app.css'&&q==='?private=secret'));
   assert(requests.some(([m,p,,range])=>m==='GET'&&p==='/js/help.js'&&range==='bytes=0-10'));
   // Simulate Chromium's one-shot prompt without triggering a real install.

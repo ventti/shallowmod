@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from demozoo import NoRedirect, fetch_json, index_paths, read_json, read_seed, write_json, write_seed
+from archive_checksums import archive_checksums_from_manifest
 
 HASH_URL = 'https://modland.com/pub/documents/allmods_md5.zip'
 API_URL = 'https://api.modarchive.org/xml-tools.php'
@@ -208,11 +209,12 @@ def prepare_index(index, hashes, previous=None, seed=None, min_tracks=1):
             raise ValueError('Invalid Mod Archive lookup candidate')
         if active['hash'] not in eligible_hashes:
             active = None
-    return {**index, 'modarchive': {
+    result = {**index, 'modarchive': {
         'version': 2, 'decoded_entities': True, 'records': records, 'pending': sorted(pending), 'cursor': cursor,
         'seeded': bool(use_seed or prior.get('seeded', False)), 'active': active,
         'prefer_pending': bool(prior.get('prefer_pending', True)),
     }}
+    return {**result, 'archive_checksums': archive_checksums_from_manifest(result,hashes)}
 
 
 def api_xml(body):
@@ -349,7 +351,8 @@ def sync_index(index, hashes, key, limit=REQUEST_LIMIT, fetcher=fetch_page, slee
             pending.discard(digest)
     state = {**old, 'decoded_entities': True, 'records': records, 'pending': sorted(pending), 'cursor': cursor,
              'active': active, 'prefer_pending': prefer_pending}
-    return {**index, 'modarchive': state}, requests, error
+    result={**index, 'modarchive': state}
+    return {**result, 'archive_checksums': archive_checksums_from_manifest(result,hashes)}, requests, error
 
 
 def main():

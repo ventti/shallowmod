@@ -45,6 +45,8 @@ async function rotationChecks(browser,url,errors,phone){
 async function modArchiveChecks(browser,url,errors,phone){
  const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
  page.on('pageerror',error=>errors.push(error.message));
+ await page.route('https://api.modarchive.org/**',route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},body:''}));
+ await page.route('https://ftp.modland.com/**',route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},body:''}));
  const first='Protracker/Archive/old filename.mod',both='Protracker/Archive/both.mod',blank='Protracker/Archive/blank.mod',unsafe='Protracker/Archive/unsafe.mod',stale='Protracker/Archive/stale.mod';
  const attack='<img src=x onerror="window.injected=1">',longGenre='longgenre'.repeat(28);
  const record=(id,title,genre,size=2108)=>({id,size,title,genre,md5:'a'.repeat(32)});
@@ -97,6 +99,7 @@ async function sceneOrgChecks(browser,url,errors,phone){
  try{
   await page.route('**/data/index.json',route=>route.fulfill({json:index}));
   await page.route('https://modland.com/pub/modules/**',route=>route.fulfill({status:404}));
+  await page.route('https://ftp.modland.com/**',route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},body:''}));
   await page.goto(url+'#/track/'+track[0].split('/').map(encodeURIComponent).join('/'));
   await page.getByText('Needs curation · sources differ',{exact:true}).waitFor();
   const detail=page.locator('.track-info');

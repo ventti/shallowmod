@@ -102,6 +102,7 @@ async function main() {
     // Reuse real song bytes in memory to control response timing and failure modes.
     const file=execFileSync('curl',['-fsSL','https://modland.com/pub/modules/Protracker/4-Mat/06-11-90%20crosswind.mod']);
     let failCount=0, slowCount=0;
+    for(const pattern of ['https://ftp.modland.com/**','https://api.modarchive.org/**','https://archive.org/**']) await page.route(pattern,route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},body:''}));
     const short=Buffer.alloc(1084+1024); short.write('M.K.',1080); short[950]=1; short[1084+16+2]=15; // F00 on row 1
     await page.route('https://modland.com/pub/modules/Protracker/**',async route=>{
       const u=route.request().url(), headers={'Access-Control-Allow-Origin':'*'};

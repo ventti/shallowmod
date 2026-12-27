@@ -125,7 +125,9 @@ class PrepareTests(unittest.TestCase):
         original={**index(A,B),'demozoo':{'cursor':'kept'},'sceneorg':{'sources':{'one':'kept'}}}
         first=ma.prepare_index(original,self.hashes,seed=self.seed)
         self.assertEqual(first['modarchive']['records'],{A:self.record})
+        self.assertEqual(first['archive_checksums'],{'version':1,'records':{B:H2}})
         changed=ma.prepare_index(original,{A:H3,B:H2},previous=first,seed=self.seed)
+        self.assertEqual(changed['archive_checksums'],{'version':1,'records':{A:H3,B:H2}})
         self.assertEqual(changed['modarchive']['records'],{})
         self.assertEqual(changed['modarchive']['pending'],[H3])
         self.assertEqual(changed['demozoo'],original['demozoo'])

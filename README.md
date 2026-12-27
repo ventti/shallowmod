@@ -79,7 +79,7 @@ Start playback in ShallowMOD to make it available in the phone’s system media 
 
 Keyboard: **Space** play/pause, **Shift+Left/Right** previous/next, **F** favorite; when the waveform is focused, **Left/Right** seek five seconds and **Home/End** seek to the ends. Track links open ready to play; browsers require a user gesture before starting audio.
 
-Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on Modland. Favorites, playlists, recent tracks, playback mode, and sound settings use local storage; clearing site data removes them. Cloud sync is optional and off by default; live playlist links, curation, local module-file playback, and SID-specific controls are not included.
+Downloads use segment-encoded paths under `https://modland.com/pub/modules/`. Each source gets a five-second inactivity timeout. If Modland fails, a track with a checksum-matched Mod Archive record is retried there; other tracks with a checksum from the current Modland catalogue use the Internet Archive’s 2014 Modland snapshot when available. Alternate files must match both the catalogue size and checksum; these fingerprints identify files, not authenticate them against an attacker. Without either verified reference, the app tries `ftp.modland.com`, an alternate hostname on the same Modland server, so it cannot protect against a full server outage. The historical Internet Archive snapshot is incomplete. Song info normally requests only the MOD header, but a checksum-verified fallback downloads the complete file to verify it. Song bytes are requested with `cache: no-store` and, like rendered audio, are held in memory only. Archive availability and CORS depend on the providers. Favorites, playlists, recent tracks, playback mode, and sound settings use local storage; clearing site data removes them. Cloud sync is optional and off by default; live playlist links, curation, local module-file playback, and SID-specific controls are not included.
 
 ## Install as an app
 
@@ -115,6 +115,7 @@ npm run test:pwa-browser   # install prompts, offline shell and cache boundaries
 npm run test:browse-browser # Browse groups, navigation and real archive paths
 npm run test:artwork-browser # Curved artwork, playlists, media images and responsive views
 npm run test:info-browser  # Song-info interactions with a simulated archive
+npm run test:archive-browser # Download timeouts, fallback and checksum verification
 npm run test:tags-browser  # Tags, source links and charts on phone and desktop
 npm run test:sound-browser # Sound controls and Web Audio playback with a simulated archive
 npm run test:waveform-browser # Waveform, background rendering and seeking on phone and desktop
@@ -145,7 +146,7 @@ The independent repository starts with ShallowSID's tracked source at `5a108f5`;
 
 Demozoo and its contributors provide optional titles, credits, release dates, competition results and public composer names; see [Demozoo](https://demozoo.org/) and the per-song source links. The one-time seed was extracted from its public database export dated 2026-12-19, matching only paths in the checked-in Modland catalogue; unrelated records and module files are not retained. Demozoo's [FAQ](https://demozoo.org/pages/faq/) describes the daily export as supporting an open data model, and its [API guidance](https://github.com/demozoo/demozoo/blob/main/users/templates/users/api_keys.html#L12-L34) asks clients to pause one second between requests. Neither identifies a metadata redistribution licence; confirm the applicable terms with Demozoo before publishing this metadata.
 
-The pinned replay engine's source, revision, MIT license, Musashi notice, and upstream documentation are in [vendor/protracker](vendor/protracker). Its original ProTracker playroutine is credited to Peter “Crayon” Hanning / Mushroom Studios, 1992; its distribution was released as public domain as described in the upstream README. The files are retained for attribution and inspection; see the upstream repository for its original build layout and rebuild instructions. Modland hosts the module files and remains their source.
+The pinned replay engine's source, revision, MIT license, Musashi notice, and upstream documentation are in [vendor/protracker](vendor/protracker). Its original ProTracker playroutine is credited to Peter “Crayon” Hanning / Mushroom Studios, 1992; its distribution was released as public domain as described in the upstream README. The files are retained for attribution and inspection; see the upstream repository for its original build layout and rebuild instructions. Modland hosts the primary module files; The Mod Archive and Internet Archive supply checksum-checked fallback copies where available. The fallback checksum code uses SparkMD5 3.0.2 by André Cruz and contributors; its original license is in [vendor/spark-md5](vendor/spark-md5).
 
 ## Versions and commit messages
 

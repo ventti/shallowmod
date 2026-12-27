@@ -1,7 +1,7 @@
 import { Player } from './player.js';
 import { connectMediaSession } from './media-session.js';
 import { BROWSE_ROOT, createBrowseIndex, groupLabel } from './browse.js';
-import { metadata, isArchivePath, demozooByline, displayCredit } from './mod.js';
+import { metadata, isArchivePath, demozooByline, displayCredit, withArchiveChecksum } from './mod.js';
 import { fetchMODInfo, visibleSamples } from './module-info.js';
 import { parsePlaylist, formatPlaylist } from './playlist-format.js';
 import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
@@ -103,7 +103,7 @@ function loadTrackInfo(item, retry=false) {
   cancelTrackInfo();
   const controller=infoRequest=new AbortController(), path=item.path;
   trackInfo={path,status:'loading'};
-  fetchMODInfo(path,{signal:controller.signal}).then(data=>{
+  fetchMODInfo(path,{signal:controller.signal,size:item.size,modarchive:item.modarchive,archiveChecksum:item.archiveChecksum}).then(data=>{
     if(infoRequest!==controller)return;infoRequest=null;trackInfo={path,status:'ready',data};
     if(view==='track' && trackItem?.path===path)render();
   }).catch(error=>{
@@ -537,7 +537,8 @@ async function loadIndex() {
   try {
     const response=await fetch('data/index.json');if(!response.ok)throw new Error(`HTTP ${response.status}`);
     const data=await response.json();
-    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>metadata(path,size,dz,data.modarchive?.records?.[path]));
+    const checksums=data.archive_checksums?.version===1?data.archive_checksums.records:null;
+    tracks=data.tracks.filter(([path])=>isArchivePath(path)).map(([path,size,dz])=>withArchiveChecksum(metadata(path,size,dz,data.modarchive?.records?.[path]),checksums?.[path]));
     enrichFromSceneOrg(tracks,data.sceneorg);
     for(const t of tracks){
       const byline=demozooByline(t.demozoo);

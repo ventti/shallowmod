@@ -12,6 +12,7 @@ export function metadata(path, size = 0, dz = null, ma = null) {
   if (ma && Number.isSafeInteger(ma.id) && ma.id > 0 && ma.size === size) {
     const clean = value => typeof value === 'string' ? value.trim().slice(0, 255) : '';
     item.modarchive = {id:ma.id, title:clean(ma.title), genre:clean(ma.genre)};
+    if (typeof ma.md5==='string' && /^[0-9a-f]{32}$/i.test(ma.md5)) item.modarchive.md5=ma.md5.toLowerCase();
     if (item.modarchive.title) item.title = item.modarchive.title;
   }
   if (dz && Number.isSafeInteger(dz.id) && dz.id > 0) {
@@ -22,6 +23,12 @@ export function metadata(path, size = 0, dz = null, ma = null) {
       competitions:Array.isArray(dz.competitions)?dz.competitions.filter(c=>c&&Number.isSafeInteger(c.id)&&c.id>0&&Number.isSafeInteger(c.party_id)&&c.party_id>0&&typeof c.party==='string'&&c.party.length<=255&&typeof c.name==='string'&&c.name.length<=255&&typeof c.ranking==='string'&&c.ranking.length<=32).map(c=>({id:c.id,party_id:c.party_id,party:c.party,name:c.name,ranking:c.ranking,...(typeof c.score==='string'?{score:c.score}:{}),position:Number.isSafeInteger(c.position)?c.position:null,...(Object.prototype.hasOwnProperty.call(c,'event_date')?{event_date:c.event_date}: {})})):[]};
     if (item.demozoo.title) item.title = item.demozoo.title;
   }
+  return item;
+}
+
+// Archive fingerprints are published only after matching the current Modland manifest.
+export function withArchiveChecksum(item, checksum) {
+  if (item && typeof checksum==='string' && /^[0-9a-f]{32}$/i.test(checksum)) item.archiveChecksum=checksum.toLowerCase();
   return item;
 }
 
