@@ -9,8 +9,10 @@ export function formatRanking(value) {
 }
 
 export function trackTags(item) {
-  const genre = item?.modarchive?.genre;
-  return genre ? [{id:`genre:${genre}`, label:genre, group:'Mod Archive genres'}] : [];
+  const genre = item?.modarchive?.genre, tags = [];
+  if (genre) tags.push({id:`genre:${genre}`, label:genre, group:'Mod Archive genres'});
+  if (Number.isSafeInteger(item?.size) && item.size > 350 * 1024) tags.push({id:'size:over-350kb', label:'>350kB', group:'File size', description:'These modules may be too large to play on an A500 with a 512kB RAM expansion.'});
+  return tags;
 }
 
 export function createTagIndex(tracks) {

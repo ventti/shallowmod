@@ -109,9 +109,14 @@ def build_site(root, output, index, min_tracks=1, composer_names=None, version=N
         (output / 'js/help.js').write_text(help_text, encoding='utf-8')
     (output / 'data').mkdir()
     if samples is None:
-        shutil.copyfile(index, output / 'data/index.json')
+        # Drop obsolete derived tags from older catalogues.
+        if 'technical_tags' in data:
+            staged_index = {key:value for key,value in data.items() if key != 'technical_tags'}
+            (output / 'data/index.json').write_text(json.dumps(staged_index,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
+        else:
+            shutil.copyfile(index, output / 'data/index.json')
     else:
-        staged_index = {**data, 'sample_index': {'version':1}, 'archive_checksums': archive_checksums_from_manifest(data,checksums)}
+        staged_index = {**{key:value for key,value in data.items() if key != 'technical_tags'}, 'sample_index': {'version':1}, 'archive_checksums': archive_checksums_from_manifest(data,checksums)}
         (output / 'data/index.json').write_text(json.dumps(staged_index,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     if names is not None:
         (output / 'data/composers.json').write_bytes(names)

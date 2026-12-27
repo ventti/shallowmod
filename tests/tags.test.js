@@ -35,3 +35,14 @@ test('indexes Mod Archive genres and uses archive titles as a fallback',()=>{
   assert.deepEqual(createTagIndex([both,only]).get('genre:Chiptune').items,[both,only]);
   assert.deepEqual(trackTags(both).map(tag=>tag.id),['genre:Chiptune']);
 });
+
+
+test('tags modules larger than 350 KiB by file size',()=>{
+  const item=metadata('Protracker/A/tune.mod',350*1024+1,null,{id:100,size:350*1024+1,title:'Tune',genre:'Chiptune'});
+  assert.deepEqual(trackTags(item).map(t=>t.id),['genre:Chiptune','size:over-350kb']);
+  const tags=createTagIndex([item]);assert.deepEqual(tags.get('size:over-350kb').items,[item]);
+  assert.equal(tags.get('size:over-350kb').label,'>350kB');
+  for(const size of [0,350*1024-1,350*1024,-1,'600000',NaN,Infinity]){
+    assert.deepEqual(trackTags(metadata('Protracker/A/unknown.mod',size)),[]);
+  }
+});

@@ -85,6 +85,40 @@ async function modArchiveChecks(browser,url,errors,phone){
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }finally{await page.close();}
 }
+async function sizeTagChecks(browser,url,errors,phone){
+ const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
+ page.on('pageerror',error=>errors.push(error.message));
+ const both='Protracker/Test/both.mod',large='Protracker/Test/large.mod',equal='Protracker/Test/equal.mod',unknown='Protracker/Test/unknown.mod',bad='Protracker/Test/bad.mod';
+ const index={tracks:[[both,600000],[large,650000],[equal,358400],[unknown,0],[bad,358399]],
+  modarchive:{version:2,records:{[both]:{id:99,size:600000,title:'Both',genre:'Chiptune',md5:'a'.repeat(32)}}}};
+ try{
+  await page.route('**/data/index.json',route=>route.fulfill({json:index}));
+  await page.route('**/data/composers.json',route=>route.fulfill({status:404,body:''}));
+  await page.route('https://modland.com/pub/modules/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'},body:mod}));
+  await page.goto(url+'#/track/'+both.split('/').map(encodeURIComponent).join('/'));
+  await page.locator('[data-track-play]').waitFor();
+  assert(await page.locator('.composer-head [data-open-tag="genre:Chiptune"]').isVisible());
+  assert(await page.locator('.composer-head [data-open-tag="size:over-350kb"]').isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#>350kB');
+  await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);
+  const chip=page.locator('#view [data-open-tag="size:over-350kb"]');await chip.waitFor();
+  if(phone)await chip.tap();else{await chip.focus();await page.keyboard.press('Enter');}
+  assert.equal(await page.locator('.composer-name').innerText(),'>350kB');
+  assert.match(await page.locator('.composer-meta').innerText(),/File size · 2 modules/);
+  assert.match(await page.locator('#view').innerText(),/These modules may be too large to play on an A500 with a 512kB RAM expansion/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('[data-play-all]').click();await page.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000});
+  if(phone)await page.click('#mini');
+  assert(await page.locator('#np-tags [data-open-tag="genre:Chiptune"]').isVisible());
+  assert(await page.locator('#np-tags [data-open-tag="size:over-350kb"]').isVisible());
+  for(const path of [equal,unknown,bad]){
+   await page.goto(url+'#/track/'+path.split('/').map(encodeURIComponent).join('/'));
+   await page.locator('[data-track-play]').waitFor();
+   assert.equal(await page.locator('.composer-head [data-open-tag="size:over-350kb"]').count(),0);
+  }
+ }finally{await page.close();}
+}
 async function sceneOrgChecks(browser,url,errors,phone){
  const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
  page.on('pageerror',error=>errors.push(error.message));
@@ -171,6 +205,7 @@ async function main(){
   await small.locator('[data-all-events]').click();await small.locator('[data-event-decade="1980"]').click();await small.locator('[data-event-year="1981"]').click();assert(await small.locator('#event-results [data-chart-event="20000"]').isVisible());await small.close();
  }
  await modArchiveChecks(browser,url,errors,true);await modArchiveChecks(browser,url,errors,false);
+ await sizeTagChecks(browser,url,errors,true);await sizeTagChecks(browser,url,errors,false);
  await sceneOrgChecks(browser,url,errors,true);await sceneOrgChecks(browser,url,errors,false);
  await rotationChecks(browser,url,errors,true);await rotationChecks(browser,url,errors,false);
  assert.deepEqual(errors,[]);console.log('Daily competitions, source metadata, genres, playback, keyboard and navigation passed on phone and desktop.');
