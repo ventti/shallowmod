@@ -5,11 +5,13 @@ A static, local-first Amiga module player, adapted from ShallowSID's Ionic inter
 ## Run locally
 
 ```sh
-python3 tools/demozoo.py prepare --index data/index.json --seed data/demozoo-seed.json.gz --output /tmp/shallowmod-index.json
+python3 tools/build_index.py --output /tmp/shallowmod-index.json
+python3 tools/demozoo.py prepare --index /tmp/shallowmod-index.json --seed data/demozoo-seed.json.gz --output /tmp/shallowmod-index.json
 python3 tools/demozoo.py exclude --index /tmp/shallowmod-index.json --file data/demozoo-exclusions.json
 curl -fsSL --max-time 120 --max-filesize 67108864 https://modland.com/pub/documents/allmods_md5.zip -o /tmp/modland-md5.zip
 python3 tools/modarchive.py prepare --index /tmp/shallowmod-index.json --hashes /tmp/modland-md5.zip
-python3 tools/build_site.py --index /tmp/shallowmod-index.json
+python3 tools/refresh_sample_index.py --previous data/sample-index-seed.json.gz --catalogue /tmp/shallowmod-index.json --checksums /tmp/modland-md5.zip --output /tmp/shallowmod-samples.json.gz
+python3 tools/build_site.py --index /tmp/shallowmod-index.json --sample-index /tmp/shallowmod-samples.json.gz --sample-checksums /tmp/modland-md5.zip --allow-partial-samples
 python3 -m http.server 8000 --directory _site
 # Open http://localhost:8000/
 ```
@@ -20,7 +22,7 @@ The basic local build omits composer real names. To generate a local-only public
 python3 tools/composer_names.py prepare --index /tmp/shallowmod-index.json --exclusions data/composer-exclusions.json --output /tmp/shallowmod-composers.json
 python3 tools/demozoo.py reconcile --index /tmp/shallowmod-index.json --names /tmp/shallowmod-composers.json
 python3 tools/composer_names.py sync --index /tmp/shallowmod-index.json --names /tmp/shallowmod-composers.json
-python3 tools/build_site.py --index /tmp/shallowmod-index.json --composer-names /tmp/shallowmod-composers.json
+python3 tools/build_site.py --index /tmp/shallowmod-index.json --composer-names /tmp/shallowmod-composers.json --sample-index /tmp/shallowmod-samples.json.gz --sample-checksums /tmp/modland-md5.zip --allow-partial-samples
 ```
 
 Serve the staged site over HTTP(S); ES modules and workers do not work reliably from `file://`. Do not serve the repository root if it contains credentials such as `DEMOZOO_API_KEY`: a local web server can expose any file in its served directory. Ionic is loaded from jsDelivr. An internet connection is needed for initial setup and Modland downloads. The included index and seed contain metadata only, not songs.
@@ -34,6 +36,48 @@ python3 tools/build_index.py --zip /path/to/allmods.zip
 ```
 
 The builder reads `allmods.txt` and retains `.mod` paths below `Protracker/` and their byte sizes. The app prefers a matched DemoZoo title, then a Mod Archive title, and finally the filename; it retains the Modland composer folder for browsing and navigation. `tools/demozoo.py prepare` adds the local Demozoo seed or preserves metadata from a previous deployment. Neither tool downloads music. The 2026-12-16 live rebuild produced 80,873 entries (3,829,120 bytes) in **0.73 seconds wall-clock**, including the download on this machine. Times depend on network speed. If Python's macOS certificate bundle is missing, the builder falls back to system `curl`, with TLS verification still enabled.
+
+## Optional local Modland research copy
+
+`tools/fetch_modland.py` can download **all filenames ending in `.mod`** from Modland, including formats and folders outside the app's Protracker catalogue. It is separate from the site build and is not needed for playback. The 2026-12-21 index contained 85,222 files totalling 12.61 GB; allow at least 15–20 GB including filesystem overhead and growth. Confirm the applicable terms before republishing files or extracted text.
+
+```sh
+# Run in the foreground; Ctrl-C stops it. Rerun the same command to resume.
+python3 tools/fetch_modland.py --dest _modland-work
+
+# For a small trial, download at most three missing files.
+python3 tools/fetch_modland.py --dest _modland-work --limit 3
+```
+
+The tool freezes Modland's file list and checksum list as `allmods.zip` and `allmods_md5.zip` inside the work directory and stores files under `modules/`, preserving archive paths. By default it divides work between the Antarctica mirror and Modland's primary server over HTTPS, with one connection per source and at least 1.1 seconds between request starts **per source** (over 13 hours for the snapshot above, even without delays). Use `--sources antarctica` or `--sources modland` to select just one. Each mirror's file list is checked before assigning it work; the tool retries missing or mismatched files on the other selected source where possible. A server throttle or repeated network error stops both workers rather than increasing load on the other source. It checks the length and published MD5 before saving, re-verifies existing files on resume, and never overwrites an existing file. These checks detect accidental corruption, not malicious tampering. Check the final summary and rerun to retry missing files. Files changed by Modland after the snapshots may need a fresh work directory and fresh snapshots. Keep the machine awake and connected while downloading.
+
+`_modland-work/` is excluded from Git and from the staged site, but Git exclusion does **not** stop cloud synchronization. If the repository is in Dropbox, choose a destination outside Dropbox or explicitly configure Dropbox to ignore the work directory before adding files. Do not serve the repository root or publish the downloaded modules. Ensure the local filesystem has enough space; the tool checks the estimated remaining size plus a 1 GiB reserve at startup. A different `--dest` is supported, but is not automatically Git- or Dropbox-excluded.
+
+## Local MOD metadata and sample index
+
+`tools/mod_metadata.py` builds a **separate local SQLite database**, not Firestore. It reads the frozen Modland catalogue and checksum snapshot and the local files in `_modland-work/modules/`; it makes no network requests and does not change the downloaded files. It checks each file against the snapshot before parsing, and records missing, mismatching, invalid and unsupported files instead of inventing metadata. As files arrive, `--watch` rescans every five minutes and only reparses changed files. The current snapshot stays frozen: watching does not discover new Modland additions. Stop the watcher before changing snapshots; a future nightly refresh would also need to obtain matching current catalogue/checksum snapshots and new or changed files.
+
+```sh
+python3 tools/mod_metadata.py build --dest _modland-work          # one incremental scan
+python3 tools/mod_metadata.py build --dest _modland-work --watch  # keep indexing downloads
+python3 tools/mod_metadata.py stats
+python3 tools/mod_metadata.py search 'sample text' --limit 20
+python3 tools/mod_metadata.py show 'Protracker/4-Mat/06-11-90 crosswind.mod'
+python3 tools/mod_metadata.py shared 'Protracker/4-Mat/06-11-90 crosswind.mod' --limit 20
+python3 tools/mod_metadata.py export _modland-work/mod-metadata.json.gz
+```
+
+Search is case-folded substring matching over all 31 sample-name slots, including messages in zero-length slots and text spanning adjacent slots. `show` includes the embedded title, allocated pattern blocks, positions and all sample slots. Each nonempty sample has a SHA-256 of its exact raw sample bytes; `shared` reports other indexed songs and the number of distinct matching hashes. This finds byte-identical sample data, not similar sounds; loop points, volume and finetune are recorded separately. Hashes are content identifiers, not evidence of authorship. Text uses the same Latin-1/NUL/control-character handling as the app. The parser deliberately accepts only ShallowMOD's classic four-channel 31-sample signatures and its 1 MiB replay limit; other `.mod` formats are counted as unsupported. Counts and per-path status are in the SQLite database.
+
+The gzip export contains metadata and hashes, **not audio bytes**. It exports parsed songs and reports unsupported/invalid counts; it refuses missing, mismatching or unreadable files by default. `--allow-partial` makes a clearly labelled preview. The work folder and its database/export are excluded from Git, but not automatically from cloud syncing.
+
+`tools/sample_index.py` creates a smaller, separate browser index containing Protracker paths, sizes, checksums, original sample text and deduplicated sample hashes. The initial `data/sample-index-seed.json.gz` is **partial** while the bulk download is in progress. `tools/build_site.py --sample-index ... --sample-checksums ...` explicitly stages it only after matching each indexed path, size and checksum to the current catalogue; `--allow-partial-samples` is required for a partial snapshot. The browser fetches the static index on demand for `sample:` search, **Find songs with shared samples** in a song’s More menu, or the magnifying glass in an individual sample’s **Used in** column; processing normally runs in a worker, with an on-page fallback where module workers are unavailable. It is not stored in Firestore or the offline shell. The page shows partial coverage, and unsupported/malformed formats are not guessed. Individual matching uses indexed copies and compares exact sample bytes, independent of names, volume, finetune and loop settings; it does not find similar sounds. Song info loads a smaller derived occurrence summary: a magnifying glass links to shared samples, a dash means no other indexed song uses the sample, and a question mark means the occurrence is unknown. A dash does not establish global uniqueness while the index is partial. The summary contains no sample text or hashes, and is generated alongside the full index at build time. Old version 1 entries remain searchable but do not have individual slot details until upgraded; missing and changed modules are prioritized before legacy upgrades.
+
+Sample messages preserve historical text from publicly available module files, including historical contact details, with the same NUL and control-character interpretation as Song info; details may be outdated. Public availability does not by itself establish that every module or its contents is public domain. The Mod Archive's [copyright FAQ](https://modarchive.org/index.php?faq-licensing) says composers generally retain copyright unless a public-domain attribution is specified; check the applicable rights for reuse.
+
+The nightly site workflow merges the checked-in seed with the last published static sample index, drops entries whose Modland checksum has changed, and attempts at most **25** missing or changed modules per scheduled run, sequentially with at least 1.1 seconds between starts. Newly added or changed paths take priority over the remaining seed backlog. Only the metadata and fingerprints are retained; temporary MOD downloads are deleted. Other builds make no MOD requests. HTTP throttling or failure to obtain a previously published sample index stops the build instead of silently replacing it. The full initial backlog would take years at that rate, so once the bulk download and index are complete, replace the partial seed with the generated `_modland-work/sample-index-seed.json.gz` and rebuild. No production deployment is performed by these local commands.
+
+For the one-time 2014 Internet Archive range import, `tools/fetch_modland_bulk.py` downloads a resumable range and `tools/extract_modland_bulk.py --watch` extracts candidates only after their ZIP CRC and the frozen current checksum agree. The final paced downloader fills mismatches; the archive snapshot is historical and does not cover all current files. The running local `finish_modland_research.py` coordinator waits for those workers, stops if either fails, reconciles remaining paths, then creates the complete local gzip export. Its progress and errors are in `_modland-work/finish.log`; the individual logs are `bulk.log`, `extract.log`, `download-remainder.log` and `metadata.log`. Keep the machine awake and online. After an interruption, inspect the logs before resuming; do not bypass server throttling.
 
 ## Mod Archive metadata
 
@@ -70,6 +114,8 @@ Scene.org records are stored as source evidence with links to the original files
 ## Using the player
 
 Tap a result to play it and queue its list, or tap its composer in search results to open the corresponding Modland composer folder. The ellipsis offers favorites, queue, playlist, song info, link, and folder actions. Song info is also available from Now Playing and from track links. Browse groups Modland's Protracker composer folders by first letter (0–9 & other, A–Z); the groups are made by ShallowMOD and do not change archive paths. Nested folders remain available. The mini-player opens Now Playing on phones; on desktop it is a side panel. The browser and home-screen icons use ShallowSID’s logo shape with an Amiga-inspired rainbow. Settings includes A500/A1200 sound models, a post-stereo mix slider, ShallowSID-style Help, About, Privacy, accent-color control, and a sync page. Local playlists can be reordered and imported or exported as `.m3u`/`.m3u8` files containing Modland paths; unmatched entries are skipped. Tap or drag the waveform to seek; the waveform shows stereo RMS loudness and fills ahead in the background, even while paused. The overview does not keep rendered audio. Seeking outside the bounded 32-second PCM cache replays from the beginning in the worker, so a far seek may take a moment. Shuffle and repeat are in Now Playing. Repeat-one lets naturally looping modules continue through their tracker loop without restarting the emulator; repeat-all does the same when the queue contains one module, otherwise it repeats the queue. The time display wraps to the detected loop start. F00 is an explicit stop, so repeating a single module restarts it from the already loaded file. The retry button appears when an archive download or replay fails.
+
+Search sample messages with `sample:` followed by words, for example `sample:drums`. A song’s More menu offers **Find songs with shared samples**, which lists indexed modules sharing exact sample bytes; different loops or tuning can still be recorded for the same bytes. The optional index shows its coverage and does not establish authorship.
 
 Song info shows the MOD's embedded title, used patterns, positions and sample slots through the last named or non-empty entry, including sample volume, length and loop markers. Sample names can also contain credits or messages. Matched catalogue metadata supplies titles, release-specific credits, dates, genres and competition results where available. Missing DemoZoo titles fall back to the Mod Archive title when available, then the Modland filename; missing credits fall back to the Modland composer folder. Group membership is not inferred from present-day or undated memberships. Song info retains the Modland folder, the title embedded in the module and a link to the metadata source. Dates can have year, month or day precision; they are not file modification dates. Metadata may be missing or imperfect.
 
@@ -116,6 +162,7 @@ npm run test:browse-browser # Browse groups, navigation and real archive paths
 npm run test:artwork-browser # Curved artwork, playlists, media images and responsive views
 npm run test:info-browser  # Song-info interactions with a simulated archive
 npm run test:archive-browser # Download timeouts, fallback and checksum verification
+npm run test:sample-browser # Sample search, shared songs and worker fallback
 npm run test:tags-browser  # Tags, source links and charts on phone and desktop
 npm run test:sound-browser # Sound controls and Web Audio playback with a simulated archive
 npm run test:waveform-browser # Waveform, background rendering and seeking on phone and desktop
@@ -162,7 +209,7 @@ The production site is [mod.extend.fi](https://mod.extend.fi/) (also `shallowmod
 
 [The workflow](.github/workflows/site.yml) tests every pull request and main push, then deploys successful main pushes, manual runs and a daily 03:17 UTC refresh to Firebase Hosting. It rebuilds the catalogue from Modland's `allmods.zip` (a list of paths and sizes, not music), carries forward the last deployed DemoZoo, Scene.org and hash-validated Mod Archive metadata, and tests the staged site. Production builds are serialized through deployment to avoid overwriting newer metadata. A failed catalogue or previous-site download, a suspiciously small index (under 50,000 tracks) or a failed test leaves the previous site in place. Older builds are skipped if main has moved on. GitHub may disable scheduled workflows after prolonged repository inactivity; re-enable them in the Actions tab if needed.
 
-The first deployment uses `data/demozoo-seed.json.gz`, a metadata-only snapshot containing 11,006 matches for the checked-in 80,873-track catalogue; 1,811 have competition results. Most have a unique direct Modland link. The remaining 115 have a unique Scene.org music link whose recorded file size matches Modland, whose title matches the normalized MOD filename, and whose credited artist matches the composer folder. Conflicting or non-unique candidates are omitted. These cross-archive matches are strong evidence, **not proof that the files are identical**; for the example “That Meme Again” both public files were compared byte-for-byte. Matching and routine updates download no music.
+The first deployment uses `data/demozoo-seed.json.gz`, a metadata-only snapshot containing 11,006 matches for the checked-in 80,873-track catalogue; 1,811 have competition results. Most have a unique direct Modland link. The remaining 115 have a unique Scene.org music link whose recorded file size matches Modland, whose title matches the normalized MOD filename, and whose credited artist matches the composer folder. Conflicting or non-unique candidates are omitted. These cross-archive matches are strong evidence, **not proof that the files are identical**; for the example “That Meme Again” both public files were compared byte-for-byte. DemoZoo matching and routine updates download no music.
 
 Each daily scheduled run reads Demozoo's added and updated **music** entries since the last completed checkpoint, with an overlapping window, then rechecks matching records and new paths. Existing direct matches are checked by Modland URL; cross-archive matches are checked by their Scene.org link, expected ID, title, artist and catalogue size. A changed catalogue size invalidates a cross-archive match. Newly introduced seed candidates for an already deployed catalogue are queued for verification rather than immediately replacing existing results. Demozoo's change feed includes other formats; those records are discarded locally. Music and composer change-feed pages and exact lookups share a **40-request daily budget**, with at least one second between requests; composer checks use at most 10 of those requests per run. Incomplete pages and unverified paths remain pending. Existing metadata stays visible while a recheck waits; zero or multiple matches remove unverified metadata. No API request is made from a listener's browser.
 
@@ -195,7 +242,8 @@ python3 tools/sceneorg.py prepare --index /tmp/shallowmod-index.json --previous 
 curl -fsSL --max-time 120 --max-filesize 67108864 https://modland.com/pub/documents/allmods_md5.zip -o /tmp/modland-md5.zip
 python3 tools/modarchive.py prepare --index /tmp/shallowmod-index.json --hashes /tmp/modland-md5.zip --previous /tmp/shallowmod-previous-index.json --min-tracks 50000
 python3 tools/composer_names.py prepare --index /tmp/shallowmod-index.json --previous-url https://shallowmod.web.app/data/composers.json --exclusions data/composer-exclusions.json --output /tmp/shallowmod-composers.json
-python3 tools/build_site.py --index /tmp/shallowmod-index.json --min-tracks 50000 --composer-names /tmp/shallowmod-composers.json
+python3 tools/prepare_sample_site.py --index /tmp/shallowmod-index.json --previous-index /tmp/shallowmod-previous-index.json --checksums /tmp/modland-md5.zip --seed data/sample-index-seed.json.gz --output /tmp/shallowmod-samples.json.gz
+python3 tools/build_site.py --index /tmp/shallowmod-index.json --min-tracks 50000 --composer-names /tmp/shallowmod-composers.json --sample-index /tmp/shallowmod-samples.json.gz --sample-checksums /tmp/modland-md5.zip --allow-partial-samples
 SHALLOWMOD_WEB_ROOT="$PWD/_site" npm run test:browser
 # Preview locally; use a demo project so no cloud project is changed:
 firebase emulators:start --only hosting --project demo-shallowmod

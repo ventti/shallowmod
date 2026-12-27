@@ -10,3 +10,6 @@ firestore-debug.log
 
 # Local-only API credential; the site is built from an explicit allowlist.
 /DEMOZOO_API_KEY
+
+# Local Modland research files, never publish or commit.
+/_modland-work/

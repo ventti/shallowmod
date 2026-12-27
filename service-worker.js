@@ -3,7 +3,7 @@
 // network-first so deployments are seen promptly; versioned CDN libraries are
 // cache-first. The CDN's lazy components become available offline after use.
 // Bump this when changing the worker or its shell list to replace the old cache.
-const CACHE = "shallowmod-v9";
+const CACHE = "shallowmod-v13";
 const PREFIX = "shallowmod-";
 const SHELL = [
   "./",
@@ -43,6 +43,8 @@ const SHELL = [
   "./js/player.js",
   "./js/playlist-format.js",
   "./js/render-worker.js",
+  "./js/sample-worker.js",
+  "./js/sample-status.js",
   "./js/search-history.js",
   "./js/sceneorg.js",
   "./js/session-audio.js",

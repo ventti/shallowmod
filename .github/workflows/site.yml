@@ -76,7 +76,7 @@ jobs:
         # The release preparation already ran these for a new tag.
         if: steps.release.outputs.tag == ''
         run: npm test
-      # Rebuild only metadata. MOD files are downloaded directly by users from Modland.
+      # Build metadata; listeners download MOD files directly from Modland.
       - name: Refresh Modland catalogue
         run: python3 tools/build_index.py --output "$RUNNER_TEMP/index.json"
       - name: Read the last published catalogue
@@ -209,15 +209,30 @@ jobs:
         run: >-
           python3 tools/modarchive.py sync --index "$RUNNER_TEMP/index.json"
           --hashes "$RUNNER_TEMP/modland-md5.zip" --limit 20
+      # Static sample metadata is independent of Firestore. Existing rows are
+      # checksum-reconciled on every build; only the daily run fetches a small
+      # number of new or changed modules, one request at a time.
+      - name: Prepare static sample metadata
+        env:
+          SAMPLE_EVENT: ${{ github.event_name }}
+          SAMPLE_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          limit=0
+          if [[ "$SAMPLE_EVENT" == schedule && "$SAMPLE_ATTEMPT" == 1 ]]; then limit=25; fi
+          python3 tools/prepare_sample_site.py \
+            --index "$RUNNER_TEMP/index.json" --previous-index "$RUNNER_TEMP/previous-index.json" \
+            --checksums "$RUNNER_TEMP/modland-md5.zip" --seed data/sample-index-seed.json.gz \
+            --output "$RUNNER_TEMP/sample-index.json.gz" --limit "$limit"
       - name: Assemble static site
         run: |
           version=$(git describe --tags --always --match 'v[0-9]*')
-          python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json" --version "$version"
+          python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json" --version "$version" --sample-index "$RUNNER_TEMP/sample-index.json.gz" --sample-checksums "$RUNNER_TEMP/modland-md5.zip" --allow-partial-samples
       - run: npm run test:browser
       - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
       - run: npm run test:info-browser
       - run: npm run test:archive-browser
+      - run: npm run test:sample-browser
       - run: npm run test:composer-browser
       - run: npm run test:artwork-browser
       - run: npm run test:tags-browser

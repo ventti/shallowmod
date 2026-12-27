@@ -3,6 +3,8 @@ import { connectMediaSession } from './media-session.js';
 import { BROWSE_ROOT, createBrowseIndex, groupLabel } from './browse.js';
 import { metadata, isArchivePath, demozooByline, displayCredit, withArchiveChecksum } from './mod.js';
 import { fetchMODInfo, visibleSamples } from './module-info.js';
+import { createSampleIndex } from './sample-worker.js';
+import { createSampleStatusIndex } from './sample-status.js';
 import { parsePlaylist, formatPlaylist } from './playlist-format.js';
 import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
 import { paintAvatars } from './avatars.js';
@@ -35,7 +37,9 @@ let tracks = [], byPath = new Map(), byComposer = new Map(), byTag = new Map(), 
 let browseIndex = createBrowseIndex([]), browseGroup = null, charts = createCompetitionIndex([]);
 let list = [], limit = 100, view = 'home', folder = BROWSE_ROOT, playlistId = null, composer = '', selectedTag = '', selectedEvent = null, selectedCompetition = null, eventQuery = '', generated = '', settingsPage = '', trackItem = null, query = '', history = [], loaded = false, needsMore = false;
 let searchSort = 'Relevance', searchDescending = false;
-let trackInfo = null, infoRequest = null;
+let trackInfo = null, infoRequest = null, selectedSample = null;
+let sampleWorker = null, sampleState = null, sampleSequence = 0, sampleFallback = null, useSampleFallback = false;
+let slotWorker = null, slotState = null, slotSequence = 0, slotFallback = null, useSlotFallback = false;
 let eventDecades = new Set(), eventYears = new Set();
 let chartDay = daySeed(), chartTimer = null, chartRefreshPending = false;
 const player = new Player();
@@ -87,12 +91,12 @@ async function notify(message) { const toast = document.createElement('ion-toast
 function showAction(header, buttons) { const sheet = document.createElement('ion-action-sheet'); sheet.header=header; sheet.buttons=[...buttons,{text:'Cancel',role:'cancel'}]; document.body.append(sheet); sheet.present(); }
 function showInput(header, placeholder, onSave, value='') { const alert=document.createElement('ion-alert'); alert.header=header; alert.inputs=[{name:'value',type:'text',placeholder,value}]; alert.buttons=[{text:'Cancel',role:'cancel'},{text:'Save',handler:data=> { if (!data.value.trim()) return false; onSave(data.value.trim()); }}]; document.body.append(alert); alert.present(); }
 function confirmAction(header, message, action) { const alert=document.createElement('ion-alert'); alert.header=header; alert.message=message; alert.buttons=[{text:'Cancel',role:'cancel'},{text:'Delete',role:'destructive',handler:action}]; document.body.append(alert); alert.present(); }
-const snapshot = () => ({view,folder,browseGroup,playlistId,composer,selectedTag,selectedEvent,selectedCompetition,eventQuery,eventDecades:[...eventDecades],eventYears:[...eventYears],generated,settingsPage,trackItem,query});
-function restore(s) { ({view,folder,browseGroup,playlistId,composer,selectedTag,selectedEvent,selectedCompetition,eventQuery,generated,settingsPage,trackItem,query}=s);eventDecades=new Set(s.eventDecades||[]);eventYears=new Set(s.eventYears||[]); }
+const snapshot = () => ({view,folder,browseGroup,playlistId,composer,selectedTag,selectedEvent,selectedCompetition,eventQuery,eventDecades:[...eventDecades],eventYears:[...eventYears],generated,settingsPage,trackItem,selectedSample,query});
+function restore(s) { ({view,folder,browseGroup,playlistId,composer,selectedTag,selectedEvent,selectedCompetition,eventQuery,generated,settingsPage,trackItem,selectedSample,query}=s);eventDecades=new Set(s.eventDecades||[]);eventYears=new Set(s.eventYears||[]); }
 function setView(next, push=true) { if(view==='track' && next!=='track')cancelTrackInfo(); if(push)history.push(snapshot()); view=next; limit=100; render(); $('content').scrollToTop(0); }
-function navigate(next, changes={}) { history.push(snapshot()); if('folder' in changes)folder=changes.folder; if('browseGroup' in changes)browseGroup=changes.browseGroup; if('playlistId' in changes)playlistId=changes.playlistId; if('composer' in changes)composer=changes.composer; if('selectedTag' in changes)selectedTag=changes.selectedTag; if('selectedEvent' in changes)selectedEvent=changes.selectedEvent; if('selectedCompetition' in changes)selectedCompetition=changes.selectedCompetition; if('eventQuery' in changes)eventQuery=changes.eventQuery; if('eventDecades' in changes)eventDecades=new Set(changes.eventDecades); if('eventYears' in changes)eventYears=new Set(changes.eventYears); if('generated' in changes)generated=changes.generated; if('settingsPage' in changes)settingsPage=changes.settingsPage; if('trackItem' in changes)trackItem=changes.trackItem; setView(next,false); }
+function navigate(next, changes={}) { history.push(snapshot()); if('folder' in changes)folder=changes.folder; if('browseGroup' in changes)browseGroup=changes.browseGroup; if('playlistId' in changes)playlistId=changes.playlistId; if('composer' in changes)composer=changes.composer; if('selectedTag' in changes)selectedTag=changes.selectedTag; if('selectedEvent' in changes)selectedEvent=changes.selectedEvent; if('selectedCompetition' in changes)selectedCompetition=changes.selectedCompetition; if('eventQuery' in changes)eventQuery=changes.eventQuery; if('eventDecades' in changes)eventDecades=new Set(changes.eventDecades); if('eventYears' in changes)eventYears=new Set(changes.eventYears); if('generated' in changes)generated=changes.generated; if('settingsPage' in changes)settingsPage=changes.settingsPage; if('trackItem' in changes)trackItem=changes.trackItem; if('selectedSample' in changes)selectedSample=changes.selectedSample; setView(next,false); }
 function back() { if(view==='track')cancelTrackInfo(); const prev=history.pop(); if(prev) { restore(prev); $('searchbar').value=query; limit=100; render(); $('content').scrollToTop(0); } else setView('home',false); }
-function title() { return ({home:'',search:'',composer:'',tag:'',tags:'Tags',events:'Competitions',event:'',competition:'',track:'',generated,settings:settingsPage || 'Settings',browse:folder===BROWSE_ROOT?(browseGroup===null?'Browse':groupLabel(browseGroup)):folder.split('/').at(-1),playlists:playlistId==='favorites'?'Favorites':playlists.find(p=>p.id===playlistId)?.name||'Playlists'})[view]; }
+function title() { return ({home:'',search:'',shared:'Shared samples',composer:'',tag:'',tags:'Tags',events:'Competitions',event:'',competition:'',track:'',generated,settings:settingsPage || 'Settings',browse:folder===BROWSE_ROOT?(browseGroup===null?'Browse':groupLabel(browseGroup)):folder.split('/').at(-1),playlists:playlistId==='favorites'?'Favorites':playlists.find(p=>p.id===playlistId)?.name||'Playlists'})[view]; }
 function cancelTrackInfo() {
   if(infoRequest){infoRequest.abort();infoRequest=null;if(trackInfo?.status==='loading')trackInfo=null;}
 }
@@ -113,6 +117,89 @@ function loadTrackInfo(item, retry=false) {
     if(view==='track' && trackItem?.path===path)render();
   });
 }
+// The optional sample index is static data, fetched once on demand in a worker.
+function currentSampleKey() {
+  if(view==='shared'&&trackItem)return selectedSample?`sample\n${JSON.stringify([trackItem.path,selectedSample.number,selectedSample.length])}`:`shared\n${trackItem.path}`;
+  if(view==='search'&&/^sample:/i.test(query.trim()))return `search\n${query.trim().slice(7).trim()}`;
+  return null;
+}
+function sampleComplete(data) {
+  if(!sampleState || data.id!==sampleState.id)return;
+  sampleState={...sampleState,status:data.error?'error':'ready',error:data.error,result:data.result,coverage:data.coverage};
+  if(currentSampleKey()===sampleState.key)render();
+}
+function fallbackSampleRequest(state) {
+  if(!sampleFallback)sampleFallback=fetch('data/sample-index.json',{cache:'no-cache'}).then(response=>{
+    if(!response.ok)throw new Error(response.status===404?'The sample index is not available in this build.':`Sample index download failed (HTTP ${response.status}).`);
+    return response.json();
+  }).then(createSampleIndex).catch(error=>{sampleFallback=null;throw error;});
+  sampleFallback.then(index=>{if(sampleState?.id===state.id)sampleComplete({id:state.id,result:state.type==='search'?index.search(state.value):state.type==='shared'?index.shared(state.value):index.sharedSample(...JSON.parse(state.value)),coverage:index.coverage});})
+    .catch(error=>sampleComplete({id:state.id,error:error.message||'Could not load the sample index.'}));
+}
+function sampleRequest(type,value) {
+  const key=`${type}\n${value}`;
+  if(sampleState?.key===key)return sampleState;
+  const id=++sampleSequence;
+  sampleState={key,id,type,value,status:'loading'};
+  if(useSampleFallback){fallbackSampleRequest(sampleState);return sampleState;}
+  try {
+    if(!sampleWorker){
+      sampleWorker=new Worker(new URL('./sample-worker.js',import.meta.url),{type:'module'});
+      sampleWorker.onmessage=({data})=>sampleComplete(data);
+      sampleWorker.onerror=event=>{
+        event.preventDefault();sampleWorker?.terminate();sampleWorker=null;useSampleFallback=true;
+        if(sampleState?.status==='loading')fallbackSampleRequest(sampleState);
+      };
+    }
+    sampleWorker.postMessage({id,type,value});
+  } catch {
+    sampleWorker?.terminate();sampleWorker=null;useSampleFallback=true;fallbackSampleRequest(sampleState);
+  }
+  return sampleState;
+}
+// A smaller separate summary supplies icons without downloading the full index.
+function slotComplete(data) {
+  if(!slotState || data.id!==slotState.id)return;
+  slotState={...slotState,status:data.error?'error':'ready',error:data.error,result:data.result};
+  paintSampleSlots();
+}
+function fallbackSlotRequest(state) {
+  if(!slotFallback)slotFallback=fetch('data/sample-status.json',{cache:'no-cache'}).then(response=>{
+    if(!response.ok)throw new Error(response.status===404?'Sample occurrence indicators are not available in this build.':`Sample occurrence download failed (HTTP ${response.status}).`);
+    return response.json();
+  }).then(createSampleStatusIndex).catch(error=>{slotFallback=null;throw error;});
+  slotFallback.then(index=>slotComplete({id:state.id,result:index.get(state.path)}))
+    .catch(error=>slotComplete({id:state.id,error:error.message||'Could not load sample occurrences.'}));
+}
+function sampleSlots(path) {
+  if(slotState?.path===path)return slotState;
+  const state=slotState={id:++slotSequence,path,status:'loading'};
+  if(useSlotFallback){fallbackSlotRequest(state);return state;}
+  try {
+    if(!slotWorker){
+      slotWorker=new Worker(new URL('./sample-status.js',import.meta.url),{type:'module'});
+      slotWorker.onmessage=({data})=>slotComplete(data);
+      slotWorker.onerror=event=>{
+        event.preventDefault();slotWorker?.terminate();slotWorker=null;useSlotFallback=true;
+        if(slotState?.status==='loading')fallbackSlotRequest(slotState);
+      };
+    }
+    slotWorker.postMessage({id:state.id,path});
+  } catch {
+    slotWorker?.terminate();slotWorker=null;useSlotFallback=true;fallbackSlotRequest(state);
+  }
+  return state;
+}
+function sampleStatus(state) {
+  if(state.status==='loading')return '<div class="empty" role="status"><ion-spinner></ion-spinner><p>Loading sample index…</p></div>';
+  return `<div class="empty" role="status"><p>${esc(state.error||'Sample index is unavailable.')}</p><ion-button data-sample-retry>Retry</ion-button></div>`;
+}
+function sampleCoverage(coverage) {
+  const missing=['missing','pending','io_error','checksum_mismatch'].reduce((n,k)=>n+(coverage?.[k]||0),0);
+  const count=(coverage?.parsed||0).toLocaleString();
+  return `Sample index: ${count} supported modules${missing?` · ${missing.toLocaleString()} awaiting indexing`:''}.`;
+}
+const SAMPLE_NOTICE='Sample text preserves historical data from publicly available music files; contact details may be outdated.';
 const bytesText = n => `${n.toLocaleString()} bytes`;
 function infoRow(label,value,mono=false) { return `<ion-item><ion-label class="ion-text-wrap"><p>${esc(label)}</p><h2${mono?' class="info-file"':''}>${esc(value)}</h2></ion-label></ion-item>`; }
 function sceneSource(label, url, body, competition = null) {
@@ -121,6 +208,40 @@ function sceneSource(label, url, body, competition = null) {
 function resultText(result) {
   const points=result.score ? `${result.score} pts` : '';
   return [result.party,result.name,formatRanking(result.ranking),points].filter(Boolean).join(' · ');
+}
+function sampleSlotMarkup(sample,occurrences,slots) {
+  const number=String(sample.number).padStart(2,'0');
+  const name=`sample ${number}${sample.name.trim()?`: ${sample.name.trim()}`:''}`;
+  const indexed=slots.get(sample.number), matches=indexed?.length===sample.length?indexed:null;
+  if(occurrences?.status==='loading')return '<span class="sample-find" aria-hidden="true">–</span>';
+  if(!matches) {
+    const label=`Occurrence unknown for ${name}: ${occurrences?.status==='error'?'index unavailable':'not indexed or changed'}`;
+    return `<span class="sample-find" role="img" aria-label="${esc(label)}" title="${esc(label)}"><ion-icon name="help-circle-outline" aria-hidden="true"></ion-icon></span>`;
+  }
+  if(!matches.shared) {
+    const label=`No other indexed songs use ${name}`;
+    return `<span class="sample-find" role="img" aria-label="${esc(label)}" title="${esc(label)}">-</span>`;
+  }
+  const label=`Find other occurrences of ${name}`;
+  return `<button type="button" class="sample-find" data-sample-find="${sample.number}" aria-label="${esc(label)}" title="${esc(label)}"><ion-icon name="search-outline" aria-hidden="true"></ion-icon></button>`;
+}
+function sampleSlotLegend(occurrences) {
+  if(occurrences.status==='loading')return '<p class="sound-note" role="status">Checking indexed sample occurrences…</p>';
+  if(occurrences.status==='error')return `<p class="sound-note" role="status">${esc(occurrences.error)} <ion-button fill="clear" size="small" data-slot-retry>Retry</ion-button></p>`;
+  return '<p class="sound-note sample-key"><span><ion-icon name="search-outline" aria-hidden="true"></ion-icon> Other songs</span><span><span aria-hidden="true">-</span> No other indexed songs</span><span><ion-icon name="help-circle-outline" aria-hidden="true"></ion-icon> Unknown</span></p>';
+}
+// Update only the indicators as they arrive, preserving scroll and focus.
+function paintSampleSlots() {
+  if(view!=='track'||trackItem?.path!==slotState?.path||trackInfo?.path!==trackItem.path)return;
+  const samples=trackInfo.data?.header?.samples;if(!samples)return;
+  const slots=new Map((slotState.result||[]).map(slot=>[slot.number,slot]));
+  for(const sample of samples) {
+    if(!sample.length)continue;
+    const current=$('view').querySelector(`[data-sample-row="${sample.number}"] .sample-find`);
+    if(current)current.outerHTML=sampleSlotMarkup(sample,slotState,slots);
+  }
+  const legend=$('view').querySelector('[data-slot-legend]');
+  if(legend)legend.innerHTML=sampleSlotLegend(slotState);
 }
 function moduleInfoView(item) {
   const state=trackInfo?.path===item.path?trackInfo:null, data=state?.data, header=data?.header;
@@ -149,14 +270,18 @@ function moduleInfoView(item) {
   if(state?.status==='loading') content='<div class="info-loading" role="status" aria-live="polite"><ion-spinner name="crescent"></ion-spinner><span>Loading module information…</span></div>';
   else if(state?.status==='error') content=`<div class="info-loading" role="status" aria-live="polite"><span>${esc(state.error)}</span><ion-button fill="clear" size="small" data-info-retry>Retry</ion-button></div>`;
   else if(header){
-    const samples=visibleSamples(header.samples);
+    const samples=visibleSamples(header.samples), hasAudio=samples.some(sample=>sample.length>0);
+    const occurrences=hasAudio?sampleSlots(item.path):null;
+    const slots=new Map((occurrences?.result||[]).map(slot=>[slot.number,slot]));
     const sampleRows=samples.map(sample=>{
       const number=String(sample.number).padStart(2,'0');
       const loop=sample.length>0 && sample.loopLength>2;
       const spoken=[`Sample ${number}`,sample.name.trim(),...(sample.length?[`volume ${sample.volume}`,`size ${sample.length} bytes`,...(loop?['loop enabled']:[])]:[])].filter(Boolean).join(', ');
-      return `<ion-item class="sample-item"><div class="sample-grid${sample.length?'':' sample-text-only'}" role="group" aria-label="${esc(spoken)}"><span class="sample-number">${number}</span><span class="sample-name">${esc(sample.name)}</span>${sample.length?`<span class="sample-volume">${sample.volume}</span><span class="sample-size">${sample.length.toLocaleString()}</span><span class="sample-loop">${loop?'<ion-icon name="repeat" aria-label="Loop enabled"></ion-icon>':''}</span>`:''}</div></ion-item>`;
+      const occurrence=sample.length?sampleSlotMarkup(sample,occurrences,slots):'';
+      return `<ion-item class="sample-item"><div class="sample-grid${sample.length?'':' sample-text-only'}" data-sample-row="${sample.number}" role="group" aria-label="${esc(spoken)}"><span class="sample-number">${number}</span><span class="sample-name">${esc(sample.name)}</span>${sample.length?`<span class="sample-volume">${sample.volume}</span><span class="sample-size">${sample.length.toLocaleString()}</span><span class="sample-loop">${loop?'<ion-icon name="repeat" aria-label="Loop enabled"></ion-icon>':''}</span>${occurrence}`:''}</div></ion-item>`;
     }).join('');
-    content=`<h3 class="sound-section">Samples</h3>${samples.length?`<div class="sample-grid sample-head" aria-hidden="true"><span></span><span></span><span>Vol</span><span>Bytes</span><span></span></div><ion-list inset class="sample-list">${sampleRows}</ion-list>`:'<p class="sound-note">No named or non-empty samples.</p>'}`;
+    const key=hasAudio?`<div data-slot-legend>${sampleSlotLegend(occurrences)}</div>`:'';
+    content=`<h3 class="sound-section">Samples</h3>${samples.length?`<div class="sample-grid sample-head" aria-hidden="true"><span></span><span></span><span>Vol</span><span>Bytes</span><span></span><span>Used in</span></div><ion-list inset class="sample-list">${sampleRows}</ion-list>${key}`:'<p class="sound-note">No named or non-empty samples.</p>'}<p class="sound-note">${esc(SAMPLE_NOTICE)}</p>`;
   }
   return `<div class="settings-container sound-content track-info"><h3 class="sound-section">Song info</h3><ion-list inset>${rows}</ion-list>${content}</div>`;
 }
@@ -178,9 +303,9 @@ async function showComposerName(handle, target, count) {
   } catch { /* Names are optional; retain the usual composer page. */ }
 }
 function trackSubtitle(item) { return [displayCredit(item),releaseDate(item)].filter(Boolean).join(' · '); }
-function trackRow(item,index,reorder=false,composerShortcut=false,ranking=undefined) {
+function trackRow(item,index,reorder=false,composerShortcut=false,ranking=undefined,sharedCount=undefined,sameSlots=undefined) {
   const credit=displayCredit(item), date=releaseDate(item);
-  const subtitle=composerShortcut?`<a href="#" class="track-composer-link" data-search-composer="${index}" aria-label="${esc(credit+', open Modland composer directory '+item.author)}">${esc(credit)}</a>${date?` · ${esc(date)}`:''}`:esc(trackSubtitle(item));
+  const subtitle=(composerShortcut?`<a href="#" class="track-composer-link" data-search-composer="${index}" aria-label="${esc(credit+', open Modland composer directory '+item.author)}">${esc(credit)}</a>${date?` · ${esc(date)}`:''}`:esc(trackSubtitle(item)))+(sharedCount===undefined?'':` · ${sharedCount} shared ${sharedCount===1?'sample':'samples'}`)+(sameSlots?.length?` · Also in this song: ${sameSlots.length===1?'sample':'samples'} ${sameSlots.map(n=>String(n).padStart(2,'0')).join(', ')}`:'');
   const tags=trackTags(item), sub=tags.length?`<p class="row-sub"><span class="row-subtitle">${subtitle}</span><span class="row-tags">${tags.map(t=>`<span class="row-tag">${esc(t.label)}</span>`).join('')}</span></p>`:`<p>${subtitle}</p>`;
   const rank=ranking===undefined?'':`<ion-note slot="start" class="chart-rank" title="${esc(ranking?formatRanking(ranking):'No recorded placing')}" aria-label="${esc(ranking?`Placing ${formatRanking(ranking)}`:'No recorded placing')}">${esc(ranking?formatRanking(ranking):'—')}</ion-note>`;
   return `<ion-item button detail="false" class="tune-row ${player.current?.path===item.path?'is-current':''} ${fav(item.path)?'is-favorite':''}" data-track="${index}" lines="full">${rank}<div slot="start">${thumb(item)}</div><ion-label><h2>${esc(item.title)}</h2>${sub}</ion-label><ion-icon slot="end" name="star" class="fav-mark" aria-label="Favorite"></ion-icon><ion-button slot="end" fill="clear" data-menu="${index}" aria-label="More"><ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon></ion-button>${reorder?'<ion-reorder slot="end"></ion-reorder>':''}</ion-item>`;
@@ -189,7 +314,7 @@ const tuneCount = n => `${n.toLocaleString()} ${n===1?'module':'modules'}`;
 function trackList(items, options={}) {
   list=items; needsMore ||= items.length>limit;
   if(!items.length)return options.empty?`<div class="empty"><p>${esc(options.empty)}</p></div>`:'<ion-list class="tune-list"></ion-list>';
-  const rows=items.slice(0,limit).map((item,i)=>trackRow(item,i,options.reorder,options.composerShortcut,options.rankings?.[i])).join('');
+  const rows=items.slice(0,limit).map((item,i)=>trackRow(item,i,options.reorder,options.composerShortcut,options.rankings?.[i],options.sharedCounts?.[i],options.sameSlots?.[i])).join('');
   return `<ion-list class="tune-list">${options.reorder?`<ion-reorder-group id="playlist-reorder">${rows}</ion-reorder-group>`:rows}</ion-list>`;
 }
 const tagChip = (tag, count=null) => `<ion-chip data-open-tag="${esc(tag.id)}" role="button" tabindex="0" class="tag-chip">${esc(tag.label)}${count===null?'':`<span class="tag-count">${count}</span>`}</ion-chip>`;
@@ -278,7 +403,7 @@ function render() {
   $('import-playlist').hidden=view!=='playlists'||!!playlistId;
   $('browse-play-all').hidden=view!=='browse'||folder===BROWSE_ROOT;
   $('search-toolbar').hidden=!['home','search'].includes(view); $('credits').hidden=view!=='browse';
-  $('tab-bar').selectedTab=['home','search','composer','generated','track','tag','tags','events','event','competition'].includes(view)?'home':view;
+  $('tab-bar').selectedTab=['home','search','shared','composer','generated','track','tag','tags','events','event','competition'].includes(view)?'home':view;
   if(!loaded)return;
   needsMore=false;
   if(view==='home') {
@@ -296,6 +421,39 @@ function render() {
     const matched=q?[...new Map(found.flatMap(t=>t.items).map(t=>[t.path,t])).values()]:[];
     const rows=q?trackList(matched):''; if(!q)list=[];
     $('view').innerHTML=found.length?`<p class="result-count">Tags</p><div class="chips">${found.map(t=>tagChip(t,t.items.length)).join('')}</div>${q&&matched.length?`<p class="result-count">${tuneCount(matched.length)}</p>${rows}`:''}`:`<div class="empty"><p>No tag matches “${esc(query.slice(1))}”.</p></div>`;
+  } else if(view==='search'&&/^sample:/i.test(query.trim())) {
+    const text=query.trim().slice(7).trim();
+    if(!text){list=[];$('view').innerHTML='<div class="empty"><p>Enter sample text after sample: to search.</p></div>';}
+    else {
+      const state=sampleRequest('search',text);
+      if(state.status!=='ready'){list=[];$('view').innerHTML=sampleStatus(state);}
+      else {
+        let matches=state.result.map(path=>byPath.get(path)).filter(Boolean);
+        if(searchSort==='Name')matches.sort((a,b)=>a.title.localeCompare(b.title));
+        else if(searchSort==='Folder')matches.sort((a,b)=>a.path.localeCompare(b.path));
+        if(searchDescending)matches.reverse();
+        const rows=trackList(matches,{empty:`No sample text matches “${text}”.`,composerShortcut:true});
+        $('view').innerHTML=`<div class="list-bar"><p class="result-count">${tuneCount(matches.length)}</p><ion-button data-sort class="sort-button" fill="clear" size="small" aria-label="Sort by ${esc(searchSort)}">${esc(searchSort)}</ion-button><ion-button data-search-menu class="sort-button" fill="clear" size="small" aria-label="Search actions"><ion-icon slot="icon-only" name="ellipsis-vertical"></ion-icon></ion-button></div><p class="result-count">${esc(sampleCoverage(state.coverage))} ${esc(SAMPLE_NOTICE)}</p>${rows}`;
+      }
+    }
+  } else if(view==='shared') {
+    if(!trackItem){list=[];$('view').innerHTML='<div class="empty"><p>That song is not in the catalogue.</p></div>';}
+    else {
+      const type=selectedSample?'sample':'shared';
+      const value=selectedSample?JSON.stringify([trackItem.path,selectedSample.number,selectedSample.length]):trackItem.path;
+      const state=sampleRequest(type,value);
+      if(state.status!=='ready'){list=[];$('view').innerHTML=sampleStatus(state);}
+      else if(!state.result.found){
+        list=[];
+        const message=({song:'This song is not in the sample index.',legacy:'This song’s index entry does not yet identify individual samples.',sample:'This sample is not present in the indexed copy.',changed:'This sample’s size has changed since the index was built.'})[state.result.reason]||'This song is not in the sample index.';
+        $('view').innerHTML=`<div class="empty"><p>${esc(message)}</p><p>${esc(sampleCoverage(state.coverage))}</p></div>`;
+      } else {
+        const matched=state.result.matches.map(m=>({item:byPath.get(m.path),count:m.count,sameSlots:m.sameSlots})).filter(m=>m.item);
+        const rows=trackList(matched.map(m=>m.item),{sharedCounts:selectedSample?undefined:matched.map(m=>m.count),sameSlots:selectedSample?matched.map(m=>m.sameSlots):undefined,empty:selectedSample?'No other indexed occurrences of this sample.':'No other indexed songs share exact sample bytes.'});
+        const description=selectedSample?`Sample ${String(selectedSample.number).padStart(2,'0')}${selectedSample.name.trim()?` · ${selectedSample.name.trim()}`:''} · byte-identical sample data`:'Songs with byte-identical samples';
+        $('view').innerHTML=`<section class="composer-head"><h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta">${esc(description)}</p></section><p class="result-count">${tuneCount(matched.length)} · ${esc(sampleCoverage(state.coverage))}</p>${rows}`;
+      }
+    }
   } else if(view==='search') {
     const words=norm(query.trim()).split(/\s+/).filter(Boolean);
     let matches=words.length?tracks.filter(t=>words.every(w=>t.search.includes(w))):[];
@@ -395,7 +553,7 @@ function share(item) {
   else navigator.clipboard.writeText(url).then(()=>notify('Track link copied')).catch(()=>showInput('Track link','',()=>{},url));
 }
 function itemMenu(item) {
-  const opts=[{text:fav(item.path)?'Remove from Favorites':'Add to Favorites',handler:()=>toggleFavorite(item)},{text:'Play next',handler:()=>{player.queue.splice(player.index+1,0,item);player.emit('queue');notify('Added to play next');}},{text:'Add to queue',handler:()=>{player.queue.push(item);player.emit('queue');notify('Added to queue');}},{text:'Add to playlist',handler:()=>addToPlaylist(item)},{text:'Song info',icon:'information-circle-outline',handler:()=>showTrackInfo(item)},{text:'Share track',handler:()=>share(item)},{text:'Open folder',handler:()=>navigate('browse',{folder:item.dir})}];
+  const opts=[{text:fav(item.path)?'Remove from Favorites':'Add to Favorites',handler:()=>toggleFavorite(item)},{text:'Play next',handler:()=>{player.queue.splice(player.index+1,0,item);player.emit('queue');notify('Added to play next');}},{text:'Add to queue',handler:()=>{player.queue.push(item);player.emit('queue');notify('Added to queue');}},{text:'Add to playlist',handler:()=>addToPlaylist(item)},{text:'Song info',icon:'information-circle-outline',handler:()=>showTrackInfo(item)},{text:'Find songs with shared samples',handler:()=>navigate('shared',{trackItem:item,selectedSample:null})},{text:'Share track',handler:()=>share(item)},{text:'Open folder',handler:()=>navigate('browse',{folder:item.dir})}];
   if(view==='playlists'&&playlistId&&playlistId!=='favorites')opts.push({text:'Remove from playlist',role:'destructive',handler:()=>{const p=playlists.find(p=>p.id===playlistId);p.items=p.items.filter(path=>path!==item.path);save('playlists',playlists);render();}});
   showAction(item.title,opts);
 }
@@ -419,8 +577,11 @@ $('view').addEventListener('click',e=>{
   if(e.target.closest('[data-all-tags]')){navigate('tags');return;}
   const composerLink=e.target.closest('[data-search-composer]');
   if(composerLink){e.preventDefault();e.stopPropagation();const item=list[+composerLink.dataset.searchComposer];if(item)navigate('browse',{folder:'Protracker/'+item.author});return;}
-  const el=e.target.closest('[data-info-retry],[data-menu],[data-track],[data-track-play],[data-track-folder],[data-track-share],[data-track-author],[data-folder-index],[data-favorites],[data-playlist],[data-create],[data-play-all],[data-shuffle-all],[data-save-list],[data-shelf],[data-composer-chip],[data-composer-folder],[data-sort],[data-search-menu],[data-settings]');if(!el)return;
-  if(el.hasAttribute('data-info-retry')){loadTrackInfo(trackItem,true);render();}
+  const el=e.target.closest('[data-sample-retry],[data-sample-find],[data-slot-retry],[data-info-retry],[data-menu],[data-track],[data-track-play],[data-track-folder],[data-track-share],[data-track-author],[data-folder-index],[data-favorites],[data-playlist],[data-create],[data-play-all],[data-shuffle-all],[data-save-list],[data-shelf],[data-composer-chip],[data-composer-folder],[data-sort],[data-search-menu],[data-settings]');if(!el)return;
+  if(el.hasAttribute('data-sample-retry')){sampleState=null;render();}
+  else if(el.hasAttribute('data-slot-retry')){slotState=null;if(trackItem)sampleSlots(trackItem.path);paintSampleSlots();}
+  else if(el.hasAttribute('data-sample-find')){const sample=trackInfo?.path===trackItem?.path&&trackInfo.data?.header?.samples.find(s=>s.number===Number(el.dataset.sampleFind));if(sample?.length)navigate('shared',{selectedSample:{number:sample.number,name:sample.name,length:sample.length}});}
+  else if(el.hasAttribute('data-info-retry')){loadTrackInfo(trackItem,true);render();}
   else if(el.hasAttribute('data-menu')){e.stopPropagation();itemMenu(list[+el.dataset.menu]);}
   else if(el.hasAttribute('data-track')){markPlaylistPlayed();player.setQueue(list,+el.dataset.track);}
   else if(el.hasAttribute('data-track-play'))player.setQueue([trackItem],0);
@@ -552,7 +713,7 @@ async function loadIndex() {
     const pool=shuffle([...byComposer].filter(([name,items])=>name!=='_unknown'&&items.length>=50).sort((a,b)=>b[1].length-a[1].length).slice(0,100));
     suggestions=pool.slice(0,10).map(([name])=>name);
     mixes=pool.slice(10,17).map(([name,items],i)=>({name:`${name} mix`,label:name,sub:`Modules by ${name}`,art:`mix-art mix-art-${i%6}`,avatar:name,items:shuffle(items).slice(0,50)}));
-    $('searchbar').placeholder=`Search Modland ${tracks.length.toLocaleString()} modules, composers, …`;
+    $('searchbar').placeholder='Search modules, composers or sample:text';
     loaded=true;render();
     openLink();
   } catch(e) { $('view').innerHTML=`<div class="empty"><p>Could not load the Modland index: ${esc(e.message)}</p><ion-button id="index-retry">Retry</ion-button></div>`; $('index-retry').onclick=loadIndex; }
