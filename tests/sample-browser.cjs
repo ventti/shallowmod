@@ -10,9 +10,15 @@ const A='Protracker/4-Mat/06-11-90 crosswind.mod', B='Protracker/4-Mat/6beat.mod
 const data={version:2,format:'shallowmod-sample-index',coverage:{parsed:3,missing:5,unsupported:1},hashes:['a'.repeat(64),'b'.repeat(64),'c'.repeat(64),'d'.repeat(64)],songs:[
   [A,123,'1'.repeat(32),'báss\nhistoriccontact',[0,1,3],[0,0,4,1,1,4,2,3,6,4,0,4,5,3,6]], [B,124,'2'.repeat(32),'another',[0,1,2],[0,0,4,1,1,4,2,2,4]], [C,125,'3'.repeat(32),'hello',[0],[0,0,4]]],skipped:[]};
 const status={version:1,format:'shallowmod-sample-status',songs:[[A,[0,4,1,1,4,1,2,6,0,4,4,1,5,6,0]],[B,[0,4,1,1,4,1,2,4,0]],[C,[0,4,1]]]};
-let failNext=false,failStatusNext=false,delay=0,statusDelay=0,indexRequests=0,statusRequests=0;
+let failNext=false,failStatusNext=false,delay=0,statusDelay=0,indexRequests=0,labelRequests=0,statusRequests=0;
 const server=http.createServer((req,res)=>{
   const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+  if(name==='/data/sample-label-manifest.json'||name==='/data/sample-manifest.json')return res.writeHead(404).end();
+  if(name==='/data/sample-label-index.json'){
+    labelRequests++;const fail=failNext;failNext=false;
+    const labels={version:1,format:'shallowmod-sample-label-index',coverage:data.coverage,songs:data.songs.map(row=>[row[0],row[3]])};
+    return setTimeout(()=>{if(fail)return res.writeHead(503).end('unavailable');res.setHeader('Content-Type','application/json');res.end(JSON.stringify(labels));},delay);
+  }
   if(name==='/data/sample-index.json'){
     indexRequests++;const fail=failNext;failNext=false;
     return setTimeout(()=>{if(fail)return res.writeHead(503).end('unavailable');res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));},delay);
@@ -40,16 +46,16 @@ async function main(){
   try {
     delay=350;
     const phone=await pageFor({width:320,height:700});const p=phone.page;
-    const before=indexRequests;await p.locator('ion-searchbar input').fill('sample:historiccontact');
+    const before=labelRequests,beforeFingerprints=indexRequests;await p.locator('ion-searchbar input').fill('sample:historiccontact');
     await p.getByText('Loading sample index…').waitFor();
     await p.locator('ion-searchbar input').fill('crosswind');await p.waitForSelector('#view [data-track]');
     await p.waitForTimeout(600);assert.match((await p.locator('#view [data-track]').first().innerText()).toLowerCase(),/crosswind/);
     await p.locator('ion-searchbar input').fill('sample:bass historiccontact');
     await p.waitForFunction(()=>document.querySelector('#view')?.textContent.includes('5 awaiting indexing') && document.querySelector('#view [data-track]')?.textContent.toLowerCase().includes('crosswind'));
-    assert.match(await p.locator('#view').innerText(),/5 awaiting indexing/);assert.match(await p.locator('#view').innerText(),/historical data/);assert.equal(indexRequests,before+1);
+    assert.match(await p.locator('#view').innerText(),/5 awaiting indexing/);assert.match(await p.locator('#view').innerText(),/historical data/);assert.equal(labelRequests,before+1);assert.equal(indexRequests,beforeFingerprints,'text search must not load fingerprints');
     await p.locator('[data-menu]').first().click();await p.locator('ion-action-sheet:visible').last().getByText('Find songs with shared samples',{exact:true}).click();
     await p.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);
-    assert.equal(modland.length,0,'shared-sample lookup must not fetch a MOD');assert.equal(statusRequests,0,'song-wide lookup should not load occurrence indicators');
+    assert.equal(indexRequests,beforeFingerprints+1,'shared lookup loads fingerprints on demand');assert.equal(modland.length,0,'shared-sample lookup must not fetch a MOD');assert.equal(statusRequests,0,'song-wide lookup should not load occurrence indicators');
     await p.click('#back');await p.waitForFunction(()=>document.querySelector('#view')?.textContent.includes('5 awaiting indexing'));
     await p.locator('[data-menu]').first().click();await p.locator('ion-action-sheet:visible').last().getByText('Song info',{exact:true}).click();
     await p.getByText('original historical',{exact:true}).waitFor();assert.match(await p.locator('#view').innerText(),/contact details may be outdated/);

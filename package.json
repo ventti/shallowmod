@@ -8,7 +8,7 @@
     "test:sync-browser": "node tests/sync-browser.cjs",
     "test:firestore": "bash tests/firestore-emulator.sh",
     "test:info-browser": "node tests/info-browser.cjs",
-    "test:sample-browser": "node tests/sample-browser.cjs",
+    "test:sample-browser": "node tests/sample-browser.cjs && node tests/sample-sync-browser.cjs",
     "test:live-sync": "node tests/live-sync.cjs",
     "test:browse-browser": "node tests/browse-browser.cjs",
     "test:sound-browser": "node tests/sound-browser.cjs",

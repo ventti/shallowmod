@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_modland import read_checksums
 from sample_index import make_status_index, read_index, validate_index
 from archive_checksums import archive_checksums_from_manifest
+from sample_chunks import json_bytes, make_chunks, make_label_chunks
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ('index.html', 'privacy.html', 'service-worker.js', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
@@ -50,6 +51,9 @@ def build_site(root, output, index, min_tracks=1, composer_names=None, version=N
 
     samples = None
     sample_status = None
+    sample_manifest = None
+    sample_chunks = None
+    label_full = label_manifest = label_chunks = None
     if sample_index is not None:
         if sample_checksums is None:
             raise ValueError('Sample index requires the matching Modland checksum manifest')
@@ -69,6 +73,8 @@ def build_site(root, output, index, min_tracks=1, composer_names=None, version=N
         validate_index(sample_data,dict(entries),checksums,allow_partial_samples)
         samples = json.dumps(sample_data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
         sample_status = json.dumps(make_status_index(sample_data),ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        sample_manifest, sample_chunks = make_chunks(sample_data, samples)
+        label_full, label_manifest, label_chunks = make_label_chunks(sample_data)
 
     if (root / 'assets').is_symlink():
         raise ValueError('Unsafe assets directory')
@@ -123,7 +129,18 @@ def build_site(root, output, index, min_tracks=1, composer_names=None, version=N
     if samples is not None:
         (output / 'data/sample-index.json').write_bytes(samples)
         (output / 'data/sample-status.json').write_bytes(sample_status)
-    print(f'Staged {len(sources) + 1 + (names is not None) + 2*(samples is not None)} site files and {len(data["tracks"]):,} catalogue entries in {output}')
+        (output / 'data/sample-manifest.json').write_bytes(json_bytes(sample_manifest))
+        chunks_dir = output / 'data/sample-chunks'
+        chunks_dir.mkdir()
+        for name, content in sample_chunks.items():
+            (chunks_dir / name).write_bytes(content)
+        (output / 'data/sample-label-index.json').write_bytes(label_full)
+        (output / 'data/sample-label-manifest.json').write_bytes(json_bytes(label_manifest))
+        labels_dir = output / 'data/sample-label-chunks'
+        labels_dir.mkdir()
+        for name, content in label_chunks.items():
+            (labels_dir / name).write_bytes(content)
+    print(f'Staged {len(sources) + 1 + (names is not None) + (5 + len(sample_chunks) + len(label_chunks) if samples is not None else 0)} site files and {len(data["tracks"]):,} catalogue entries in {output}')
 
 
 def main():

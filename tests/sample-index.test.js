@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSampleIndex,normalizeSampleSearch,createSampleRequestHandler} from '../js/sample-worker.js';
+import {createSampleIndex,createSampleLabelIndex,createSampleLabelIndexFromShards,normalizeSampleSearch,createSampleRequestHandler} from '../js/sample-worker.js';
 const hashes=['a'.repeat(64),'b'.repeat(64),'c'.repeat(64)];
 const data=()=>({version:1,format:'shallowmod-sample-index',coverage:{parsed:4,missing:2},hashes,
   songs:[['Protracker/A/a.mod',1,'0'.repeat(32),'bäss\nhistorical contact',[0,1]],
@@ -65,4 +65,37 @@ test('worker dispatches a specific-sample request',async()=>{
   const sent=[],index=createSampleIndex(withSlots());
   await createSampleRequestHandler(async()=>index,m=>sent.push(m))({id:1,type:'sample',value:JSON.stringify(['Protracker/A/a.mod',0,4])});
   assert.deepEqual(sent[0].result.matches,[{path:'Protracker/A/a.mod',count:1,sameSlots:[2]},{path:'Protracker/B/b.mod',count:1}]);
+});
+
+function labels() {
+  return {version:1,format:'shallowmod-sample-label-index',coverage:{parsed:2,missing:3},songs:[
+    ['Protracker/A/a.mod','bäss\nhistorical contact'],['Protracker/B/b.mod','other message']]};
+}
+test('label-only search keeps substring, accent and multiword matching',()=>{
+  const index=createSampleLabelIndex(labels());
+  assert.deepEqual(index.search('BASS contact'),['Protracker/A/a.mod']);
+  assert.deepEqual(index.search('historical'),['Protracker/A/a.mod']);
+  assert.deepEqual(index.search(''),[]);
+  assert.deepEqual(index.coverage,{parsed:2,missing:3});
+});
+test('label index rejects malformed rows, duplicate paths and invalid coverage',()=>{
+  for(const corrupt of [d=>d.songs[0][0]='Protracker/../a.mod',d=>d.songs[0][1]=42,
+      d=>d.songs.push(d.songs[0]),d=>d.coverage.parsed=3,d=>d.coverage.missing=-1]) {
+    const data=labels();corrupt(data);assert.throws(()=>createSampleLabelIndex(data));
+  }
+  const first=labels(),second=labels();first.songs.pop();first.coverage={parsed:1};
+  second.songs.pop();second.coverage={parsed:1};
+  assert.throws(()=>createSampleLabelIndexFromShards([first,second],{parsed:2}));
+  const invalid=labels();invalid.songs=[];invalid.coverage={parsed:false};
+  assert.throws(()=>createSampleLabelIndexFromShards([invalid],{parsed:0}));
+});
+test('worker chooses the requested dataset before searching',async()=>{
+  const calls=[],sent=[];
+  const handle=createSampleRequestHandler(async type=>{
+    calls.push(type);return type==='search'?createSampleLabelIndex(labels()):createSampleIndex(withSlots());
+  },message=>sent.push(message));
+  await handle({id:1,type:'search',value:'bass'});
+  await handle({id:2,type:'shared',value:'Protracker/A/a.mod'});
+  assert.deepEqual(calls,['search','shared']);assert.deepEqual(sent[0].result,['Protracker/A/a.mod']);
+  assert.equal(sent[1].result.found,true);
 });

@@ -3,7 +3,8 @@ import { connectMediaSession } from './media-session.js';
 import { BROWSE_ROOT, createBrowseIndex, groupLabel } from './browse.js';
 import { metadata, isArchivePath, demozooByline, displayCredit, withArchiveChecksum } from './mod.js';
 import { fetchMODInfo, visibleSamples } from './module-info.js';
-import { createSampleIndex } from './sample-worker.js';
+import { createSampleIndex, createSampleIndexFromShards, createSampleLabelIndex, createSampleLabelIndexFromShards } from './sample-worker.js';
+import { createSampleLoader, createSampleLabelLoader } from './sample-store.js';
 import { createSampleStatusIndex } from './sample-status.js';
 import { parsePlaylist, formatPlaylist } from './playlist-format.js';
 import { artworkImage, artworkStyle, playlistArtStyle } from './artwork.js';
@@ -41,7 +42,9 @@ let browseIndex = createBrowseIndex([]), browseGroup = null, charts = createComp
 let list = [], limit = 100, view = 'home', folder = BROWSE_ROOT, playlistId = null, composer = '', selectedTag = '', selectedEvent = null, selectedCompetition = null, eventQuery = '', generated = '', settingsPage = '', trackItem = null, query = '', history = [], loaded = false, needsMore = false;
 let searchSort = 'Relevance', searchDescending = false;
 let trackInfo = null, infoRequest = null, selectedSample = null;
-let sampleWorker = null, sampleState = null, sampleSequence = 0, sampleFallback = null, useSampleFallback = false;
+let sampleWorker = null, sampleState = null, sampleSequence = 0, sampleTimer = null, useSampleFallback = false;
+const sampleFallback = createSampleLoader(createSampleIndexFromShards,createSampleIndex);
+const labelFallback = createSampleLabelLoader(createSampleLabelIndexFromShards,createSampleLabelIndex,createSampleIndexFromShards);
 let slotWorker = null, slotState = null, slotSequence = 0, slotFallback = null, useSlotFallback = false;
 let eventDecades = new Set(), eventYears = new Set();
 let chartDay = daySeed(), chartTimer = null, chartRefreshPending = false;
@@ -139,7 +142,7 @@ function loadTrackInfo(item, retry=false) {
     if(view==='track' && trackItem?.path===path)render();
   });
 }
-// The optional sample index is static data, fetched once on demand in a worker.
+// The optional sample database is loaded on demand, normally in a worker.
 function currentSampleKey() {
   if(view==='shared'&&trackItem)return selectedSample?`sample\n${JSON.stringify([trackItem.path,selectedSample.number,selectedSample.length])}`:`shared\n${trackItem.path}`;
   if(view==='search'&&/^sample:/i.test(query.trim()))return `search\n${query.trim().slice(7).trim()}`;
@@ -147,20 +150,18 @@ function currentSampleKey() {
 }
 function sampleComplete(data) {
   if(!sampleState || data.id!==sampleState.id)return;
-  sampleState={...sampleState,status:data.error?'error':'ready',error:data.error,result:data.result,coverage:data.coverage};
+  sampleState={...sampleState,status:data.error?'error':'ready',error:data.error,result:data.result,coverage:data.coverage,stale:data.stale,storage:data.storage,nextCheck:data.nextCheck};
+  clearTimeout(sampleTimer);
+  if(!data.error && Number.isFinite(data.nextCheck))sampleTimer=setTimeout(()=>{sampleState=null;if(currentSampleKey())render();},Math.max(0,data.nextCheck-Date.now()));
   if(currentSampleKey()===sampleState.key)render();
 }
 function fallbackSampleRequest(state) {
-  if(!sampleFallback)sampleFallback=fetch('data/sample-index.json',{cache:'no-cache'}).then(response=>{
-    if(!response.ok)throw new Error(response.status===404?'The sample index is not available in this build.':`Sample index download failed (HTTP ${response.status}).`);
-    return response.json();
-  }).then(createSampleIndex).catch(error=>{sampleFallback=null;throw error;});
-  sampleFallback.then(index=>{if(sampleState?.id===state.id)sampleComplete({id:state.id,result:state.type==='search'?index.search(state.value):state.type==='shared'?index.shared(state.value):index.sharedSample(...JSON.parse(state.value)),coverage:index.coverage});})
+  (state.type==='search'?labelFallback():sampleFallback()).then(index=>{if(sampleState?.id===state.id)sampleComplete({id:state.id,result:state.type==='search'?index.search(state.value):state.type==='shared'?index.shared(state.value):index.sharedSample(...JSON.parse(state.value)),coverage:index.coverage,stale:index.stale,storage:index.storage,nextCheck:index.nextCheck});})
     .catch(error=>sampleComplete({id:state.id,error:error.message||'Could not load the sample index.'}));
 }
 function sampleRequest(type,value) {
   const key=`${type}\n${value}`;
-  if(sampleState?.key===key)return sampleState;
+  if(sampleState?.key===key && (sampleState.status!=='ready'||!sampleState.nextCheck||Date.now()<sampleState.nextCheck))return sampleState;
   const id=++sampleSequence;
   sampleState={key,id,type,value,status:'loading'};
   if(useSampleFallback){fallbackSampleRequest(sampleState);return sampleState;}
@@ -216,10 +217,10 @@ function sampleStatus(state) {
   if(state.status==='loading')return '<div class="empty" role="status"><ion-spinner></ion-spinner><p>Loading sample index…</p></div>';
   return `<div class="empty" role="status"><p>${esc(state.error||'Sample index is unavailable.')}</p><ion-button data-sample-retry>Retry</ion-button></div>`;
 }
-function sampleCoverage(coverage) {
+function sampleCoverage(coverage, state) {
   const missing=['missing','pending','io_error','checksum_mismatch'].reduce((n,k)=>n+(coverage?.[k]||0),0);
   const count=(coverage?.parsed||0).toLocaleString();
-  return `Sample index: ${count} supported modules${missing?` · ${missing.toLocaleString()} awaiting indexing`:''}.`;
+  return `Sample index: ${count} supported modules${missing?` · ${missing.toLocaleString()} awaiting indexing`:''}.${state?.stale?' Saved copy; update unavailable.':''}${state?.storage===false?' Not saved on this device.':''}`;
 }
 const SAMPLE_NOTICE='Sample text preserves historical data from publicly available music files; contact details may be outdated.';
 const bytesText = n => `${n.toLocaleString()} bytes`;
@@ -445,7 +446,7 @@ function render() {
     $('view').innerHTML=found.length?`<p class="result-count">Tags</p><div class="chips">${found.map(t=>tagChip(t,t.items.length)).join('')}</div>${q&&matched.length?`<p class="result-count">${tuneCount(matched.length)}</p>${rows}`:''}`:`<div class="empty"><p>No tag matches “${esc(query.slice(1))}”.</p></div>`;
   } else if(view==='search'&&/^sample:/i.test(query.trim())) {
     const text=query.trim().slice(7).trim();
-    if(!text){list=[];$('view').innerHTML='<div class="empty"><p>Enter sample text after sample: to search.</p></div>';}
+    if(!text){list=[];$('view').innerHTML='<div class="empty"><p>Enter sample text after sample: to search.</p><p>First use downloads the sample text index and stores it on this device.</p></div>';}
     else {
       const state=sampleRequest('search',text);
       if(state.status!=='ready'){list=[];$('view').innerHTML=sampleStatus(state);}
@@ -455,7 +456,7 @@ function render() {
         else if(searchSort==='Folder')matches.sort((a,b)=>a.path.localeCompare(b.path));
         if(searchDescending)matches.reverse();
         const rows=trackList(matches,{empty:`No sample text matches “${text}”.`,composerShortcut:true});
-        $('view').innerHTML=`<div class="list-bar"><p class="result-count">${tuneCount(matches.length)}</p><ion-button data-sort class="sort-button" fill="clear" size="small" aria-label="Sort by ${esc(searchSort)}">${esc(searchSort)}</ion-button><ion-button data-search-menu class="sort-button" fill="clear" size="small" aria-label="Search actions"><ion-icon slot="icon-only" name="ellipsis-vertical"></ion-icon></ion-button></div><p class="result-count">${esc(sampleCoverage(state.coverage))} ${esc(SAMPLE_NOTICE)}</p>${rows}`;
+        $('view').innerHTML=`<div class="list-bar"><p class="result-count">${tuneCount(matches.length)}</p><ion-button data-sort class="sort-button" fill="clear" size="small" aria-label="Sort by ${esc(searchSort)}">${esc(searchSort)}</ion-button><ion-button data-search-menu class="sort-button" fill="clear" size="small" aria-label="Search actions"><ion-icon slot="icon-only" name="ellipsis-vertical"></ion-icon></ion-button></div><p class="result-count">${esc(sampleCoverage(state.coverage,state))} ${esc(SAMPLE_NOTICE)}</p>${rows}`;
       }
     }
   } else if(view==='shared') {
@@ -468,12 +469,12 @@ function render() {
       else if(!state.result.found){
         list=[];
         const message=({song:'This song is not in the sample index.',legacy:'This song’s index entry does not yet identify individual samples.',sample:'This sample is not present in the indexed copy.',changed:'This sample’s size has changed since the index was built.'})[state.result.reason]||'This song is not in the sample index.';
-        $('view').innerHTML=`<div class="empty"><p>${esc(message)}</p><p>${esc(sampleCoverage(state.coverage))}</p></div>`;
+        $('view').innerHTML=`<div class="empty"><p>${esc(message)}</p><p>${esc(sampleCoverage(state.coverage,state))}</p></div>`;
       } else {
         const matched=state.result.matches.map(m=>({item:byPath.get(m.path),count:m.count,sameSlots:m.sameSlots})).filter(m=>m.item);
         const rows=trackList(matched.map(m=>m.item),{sharedCounts:selectedSample?undefined:matched.map(m=>m.count),sameSlots:selectedSample?matched.map(m=>m.sameSlots):undefined,empty:selectedSample?'No other indexed occurrences of this sample.':'No other indexed songs share exact sample bytes.'});
         const description=selectedSample?`Sample ${String(selectedSample.number).padStart(2,'0')}${selectedSample.name.trim()?` · ${selectedSample.name.trim()}`:''} · byte-identical sample data`:'Songs with byte-identical samples';
-        $('view').innerHTML=`<section class="composer-head"><h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta">${esc(description)}</p></section><p class="result-count">${tuneCount(matched.length)} · ${esc(sampleCoverage(state.coverage))}</p>${rows}`;
+        $('view').innerHTML=`<section class="composer-head"><h1 class="composer-name">${esc(trackItem.title)}</h1><p class="composer-meta">${esc(description)}</p></section><p class="result-count">${tuneCount(matched.length)} · ${esc(sampleCoverage(state.coverage,state))}</p>${rows}`;
       }
     }
   } else if(view==='search') {
