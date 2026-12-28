@@ -43,7 +43,7 @@ async function main(){
   await page.evaluate(async()=>{await caches.open('another-app');await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;});
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   let keys=await cached(page);
-  assert(keys.includes(url)&&keys.includes(url+'data/index.json')&&keys.includes(url+'js/install.js'),'Shell pre-cached');
+  assert(keys.includes(url)&&keys.includes(url+'data/index.json')&&keys.includes(url+'data/tags-index.json')&&keys.includes(url+'js/tags-vocab.json')&&keys.includes(url+'js/install.js'),'Shell pre-cached');
   const cdp=await context.newCDPSession(page),manifest=await cdp.send('Page.getAppManifest');
   assert.equal(manifest.url,url+'manifest.webmanifest');assert.deepEqual(manifest.errors,[]);
   const installability=await cdp.send('Page.getInstallabilityErrors');
@@ -83,6 +83,7 @@ async function main(){
   // the archive and private endpoints must not be silently returned from cache.
   await context.setOffline(true);await page.goto(url+'#/settings/help');await page.waitForSelector('[data-settings="Help/search"]');
   assert.match(await page.locator('#title').innerText(),/Help/);
+  assert.equal(await page.evaluate(async()=>{const r=await fetch('/data/tags-index.json');return r.ok;}),true,'published tags are available offline');
   assert.equal(await page.evaluate(async()=>{try{await fetch('/song.mod');return 'unexpected';}catch{return 'offline';}}),'offline');
   assert.equal(await page.evaluate(async()=>{try{await fetch('/api/private');return 'unexpected';}catch{return 'offline';}}),'offline');
   await context.setOffline(false);await page.goto(url);await page.waitForSelector('.home');

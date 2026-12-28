@@ -25,7 +25,7 @@ class SiteBuildTest(unittest.TestCase):
             folder.mkdir(exist_ok=True)
             (folder / ('asset' + ext)).write_text('asset')
         self.index = self.root / 'data/index.json'
-        self.index.parent.mkdir()
+        self.index.parent.mkdir(exist_ok=True)
         self.index.write_text(json.dumps({'source': site.SOURCE, 'tracks': [['Protracker/a/song.mod', 123]]}))
         self.output = Path(self.tmp.name) / 'output'
 

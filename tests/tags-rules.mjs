@@ -1,0 +1,36 @@
+// Exercise the real rules and service with an isolated Firestore emulator.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {TagService} from '../js/tag-service.js';
+import {inviteHash,parseInviteLink,str,tagWrite,chainStep,decodeCurator} from '../js/tags-core.js';
+const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))};
+globalThis.location={origin:'http://localhost',pathname:'/'};
+const endpoint=process.env.SHALLOWMOD_EMULATOR,projectId='demo-shallowmod';
+const root=`${endpoint}/v1/projects/${projectId}/databases/(default)/documents`;
+const vocab=JSON.parse(readFileSync(new URL('../js/tags-vocab.json',import.meta.url)));
+const service=key=>new TagService({config:{apiKey:'x',projectId,endpoint},storageKey:key,fetchJSON:async url=>{if(url.endsWith('tags-vocab.json'))return vocab;throw Error('no index');}});
+const owner=async(path,fields)=>{const r=await fetch(`${root}/${path}`,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields})});assert.ok(r.ok,await r.text());};
+const secret='a'.repeat(32);await owner('invites/'+await inviteHash(secret),{role:str('admin'),by:str('cli'),exp:{timestampValue:new Date(Date.now()+86400000).toISOString()},used:{nullValue:null}});
+const admin=service('admin');await admin.init();await admin.claim(secret);assert.equal(admin.isAdmin,true);
+const link=await admin.createInvite('Curator');const curator=service('curator');await curator.init();await curator.claim(parseInviteLink(link));assert.equal(curator.canTag,true);
+const path='Protracker/Artist/Test song.mod';await curator.save(path,[{song:0,tags:['dark','funk']}]);
+const reader=service('reader');await reader.init();await reader.refresh({path});assert.deepEqual(reader.songTags(path,0),['funk','dark']);
+await curator.refresh({path});await admin.refresh({path});await curator.save(path,[{song:0,tags:[]}]);await assert.rejects(admin.save(path,[{song:0,tags:['funk']}]));await reader.refresh({path});assert.equal(reader.hasOverride(path),true);assert.deepEqual(reader.songTags(path,0),[]);
+await curator.refresh({path});await curator.save(path,[{song:0,tags:['dark'],removed:['chiptune']}]);
+await reader.refresh({path});assert.deepEqual(reader.songEdit(path,0),{tags:['dark'],removed:['chiptune']});
+const historyPath='Protracker/Artist/history.mod', historical=vocab.groups.flatMap(g=>g.tags.map(t=>t.id)).slice(0,20);
+await curator.save(historyPath,[{song:0,tags:[],removed:historical}]);await reader.refresh({path:historyPath});assert.deepEqual(reader.songEdit(historyPath,0).removed,historical);
+await admin.addDefinition('Test Name','Mood','A description');assert((await admin.definitions()).some(d=>d.id==='test-name'));
+await assert.rejects(curator.addDefinition('Another Name','Style',''),/Only admins/);
+await admin.setActive(curator.cid,false);await assert.rejects(curator.save(path,[{song:0,tags:['dark']}]));
+await admin.setActive(curator.cid,true);await curator.refreshCurator();await curator.save(path,[{song:0,tags:['dark']}]);
+const curatorDoc=decodeCurator(await curator.get('curators',curator.cid));
+const attempt=async writes=>{const r=await fetch(root+':commit?key=x',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({writes})});assert.equal(r.ok,false,await r.text());};
+await attempt([await tagWrite(curator.name,curator.cid,path,0,['dark'])]);
+await attempt([await chainStep(curator.name,curator.state,curatorDoc),await tagWrite(curator.name,curator.cid,'Protracker/A/../bad.mod',0,['dark'])]);
+await attempt([await chainStep(curator.name,curator.state,curatorDoc),await tagWrite(curator.name,curator.cid,path,0,['not-a-tag'])]);
+// A stale client may not drop removals, nor may a curator write invalid exclusions.
+await attempt([await chainStep(curator.name,curator.state,curatorDoc),await tagWrite(curator.name,curator.cid,path,0,['dark'])]);
+await attempt([await chainStep(curator.name,curator.state,curatorDoc),await tagWrite(curator.name,curator.cid,path,0,['dark'],null,['unknown-id'])]);
+await attempt([await chainStep(curator.name,curator.state,curatorDoc),await tagWrite(curator.name,curator.cid,path,0,['dark'],null,['dark'])]);
+console.log('Curator invites, tag choices, admin definitions, revocation and access rules passed.');

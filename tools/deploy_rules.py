@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and atomically release the sync-only Firestore rules, if changed."""
+"""Compile and atomically release the ShallowMOD Firestore rules, if changed."""
 import argparse
 import difflib
 import json
@@ -12,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_rules import ids_in_rules
 
 ROOT = Path(__file__).resolve().parent.parent
 API = 'https://firebaserules.googleapis.com/v1'
@@ -54,6 +56,10 @@ def deploy(project, token, content, *, quota=None, dry_run=False):
         live = '\n'.join(f['content'] for f in ruleset['source']['files'])
     else:
         live = ''
+    old_ids = ids_in_rules(live)
+    new_ids = ids_in_rules(content)
+    if old_ids is not None and (new_ids is None or set(old_ids) - set(new_ids)):
+        raise SystemExit('Refusing to remove tag IDs accepted by the deployed rules')
     if live == content:
         print('Firestore rules are already up to date.')
         return False

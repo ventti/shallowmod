@@ -227,6 +227,14 @@ jobs:
         run: |
           version=$(git describe --tags --always --match 'v[0-9]*')
           python3 tools/build_site.py --index "$RUNNER_TEMP/index.json" --min-tracks 50000 --composer-names "$RUNNER_TEMP/composers.json" --version "$version" --sample-index "$RUNNER_TEMP/sample-index.json.gz" --sample-checksums "$RUNNER_TEMP/modland-md5.zip" --allow-partial-samples
+      - name: Preserve the published curator index
+        if: github.event_name != 'pull_request'
+        run: |
+          status=$(curl --silent --show-error --location --max-time 40 --max-filesize 67108864 -w '%{http_code}' https://shallowmod.web.app/data/tags-index.json -o "$RUNNER_TEMP/previous-tags.json")
+          if [ "$status" = 200 ]; then
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("v")==1 and isinstance(d.get("tunes"),dict)' "$RUNNER_TEMP/previous-tags.json"
+            cp "$RUNNER_TEMP/previous-tags.json" _site/data/tags-index.json
+          elif [ "$status" != 404 ]; then echo "Failed to read published tag index: HTTP $status" >&2; exit 1; fi
       - run: npm run test:browser
       - run: npm run test:pwa-browser
       - run: npm run test:browse-browser
@@ -292,6 +300,20 @@ jobs:
           node-version: 24
       - run: npm install --global firebase-tools@15.31.0 --no-audit --no-fund
         if: steps.current.outputs.deploy == 'true'
+      - name: Authenticate the optional curation reader
+        id: curation_gcp
+        if: steps.current.outputs.deploy == 'true' && vars.SHALLOWMOD_TAG_EXPORT == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_CURATION_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - name: Export curator choices
+        if: steps.current.outputs.deploy == 'true' && vars.SHALLOWMOD_TAG_EXPORT == 'true'
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.curation_gcp.outputs.access_token }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: python3 tools/export_tags.py --out _site --project "$FIREBASE_PROJECT_ID"
       - name: Authenticate to Google Cloud
         id: gcp
         if: steps.current.outputs.deploy == 'true'

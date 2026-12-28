@@ -10,4 +10,4 @@ cat > "$TMP/firebase.json" <<'JSON'
 JSON
 export SHALLOWMOD_ROOT="$ROOT"
 cd "$TMP"
-firebase emulators:exec --project demo-shallowmod --only firestore --config firebase.json 'cd "$SHALLOWMOD_ROOT" && SHALLOWMOD_EMULATOR=http://127.0.0.1:8089 npm run test:sync-browser'
+firebase emulators:exec --project demo-shallowmod --only firestore --config firebase.json 'cd "$SHALLOWMOD_ROOT" && SHALLOWMOD_EMULATOR=http://127.0.0.1:8089 npm run test:sync-browser && SHALLOWMOD_EMULATOR=http://127.0.0.1:8089 node tests/tags-rules.mjs'

@@ -63,18 +63,18 @@ async function modArchiveChecks(browser,url,errors,phone){
   await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);
   assert.deepEqual(await page.locator('#view [data-track] h2').allTextContents(),['Archive title','DemoZoo preferred']);
   await page.locator('ion-searchbar input').fill('#Chiptune');
-  const chip=page.locator('#view [data-open-tag="genre:Chiptune"]');
+  const chip=page.locator('#view [data-open-tag="tag:chiptune"]');
   await chip.waitFor();assert.equal(await page.locator('#view [data-track]').count(),2);
   assert(await chip.isVisible());assert.match(await chip.getAttribute('role'),/button/);
   if(phone)await chip.tap();else{await chip.focus();assert(await chip.evaluate(el=>document.activeElement===el));await page.keyboard.press('Enter');}
   assert.equal(await page.locator('.composer-name').innerText(),'Chiptune');
-  assert.match(await page.locator('.composer-meta').innerText(),/Mod Archive genres · 2 modules/);
+  assert.match(await page.locator('.composer-meta').innerText(),/Style · 2 modules/);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.goto(url+'#/track/'+first.split('/').map(encodeURIComponent).join('/'));
   await page.locator('[data-track-play]').waitFor();assert.equal(await page.locator('.composer-name').innerText(),'Archive title');
   const detail=page.locator('.track-info');
   assert.equal(await detail.getByRole('link',{name:'View on The Mod Archive (opens in a new tab)'}).getAttribute('href'),'https://modarchive.org/index.php?request=view_by_moduleid&query=101');
-  assert(await page.locator('[data-open-tag="genre:Chiptune"]').isVisible());
+  assert(await page.locator('[data-open-tag="tag:chiptune"]').isVisible());
   await page.goto(url+'#/track/'+blank.split('/').map(encodeURIComponent).join('/'));
   await page.locator('[data-track-play]').waitFor();assert.equal(await page.locator('.composer-name').innerText(),'blank');assert.equal(await page.locator('.np-tags [data-open-tag]').count(),0);
   await page.goto(url+'#/track/'+stale.split('/').map(encodeURIComponent).join('/'));
@@ -83,6 +83,74 @@ async function modArchiveChecks(browser,url,errors,phone){
   await page.locator('[data-track-play]').waitFor();assert.equal(await page.locator('.composer-name').innerText(),attack);
   assert.equal(await page.locator('.composer-head img[src="x"]').count(),0);assert.equal(await page.evaluate(()=>window.injected),undefined);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }finally{await page.close();}
+}
+// Imported and curated equivalents share one chip, count and browse page.
+async function mergedTagChecks(browser,url,errors,phone){
+ const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
+ page.on('pageerror',error=>errors.push(error.message));
+ const imported='Protracker/Merge/imported.mod',curated='Protracker/Merge/curated.mod',both='Protracker/Merge/both.mod',removed='Protracker/Merge/removed.mod';
+ const record=id=>({id,size:2108,title:'',genre:'Pop - Synth',md5:'a'.repeat(32)});
+ const index={tracks:[[imported,2108],[curated,2108],[both,2108],[removed,2108]],modarchive:{version:2,records:{[imported]:record(1),[both]:record(2),[removed]:record(3)}}};
+ const choices={v:1,tunes:{[curated]:{'0':['synthpop']},[both]:{'0':['synthpop']},[removed]:{'0':['dark']}},removed:{[curated]:{'0':[]},[both]:{'0':[]},[removed]:{'0':['synthpop']}}};
+ try{
+  await page.route('**/data/index.json',route=>route.fulfill({json:index}));
+  await page.route('**/data/tags-index.json',route=>route.fulfill({json:choices}));
+  await page.route('**/data/composers.json',route=>route.fulfill({status:404,body:''}));
+  await page.goto(url);await page.locator('.home').waitFor();
+  await page.locator('ion-searchbar input').fill('#Synthpop');
+  const chip=page.locator('#view [data-open-tag="tag:synthpop"]');await chip.waitFor();
+  assert.equal(await chip.count(),1);assert.match(await chip.innerText(),/3/);
+  await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===3);
+  assert.equal(await page.locator('#view [data-open-tag^="genre:"]').count(),0);
+  if(phone)await chip.tap();else{await chip.focus();await page.keyboard.press('Enter');}
+  assert.equal(await page.locator('.composer-name').innerText(),'Synthpop');
+  assert.match(await page.locator('.composer-meta').innerText(),/Style · 3 modules/);
+  assert.equal(await page.locator('#view [data-track]').count(),3);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#Pop - Synth');
+  await page.locator('#view [data-open-tag="tag:synthpop"]').waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===3);
+  assert.equal(await page.locator('#view [data-open-tag]').count(),1);
+  await page.locator('ion-searchbar input').fill('Pop - Synth');
+  await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);
+  await page.goto(url+'#/track/'+removed.split('/').map(encodeURIComponent).join('/'));
+  await page.locator('[data-track-play]').waitFor();
+  assert.equal(await page.locator('.composer-head [data-open-tag="tag:synthpop"]').count(),0);
+  assert(await page.locator('.composer-head [data-open-tag="tag:dark"]').isVisible());
+ }finally{await page.close();}
+}
+// Unknown source categories use the regular Style section and tag pages.
+async function unknownStyleChecks(browser,url,errors,phone){
+ const page=await browser.newPage({viewport:phone?{width:320,height:700}:{width:1440,height:900},hasTouch:phone,isMobile:phone});
+ page.on('pageerror',error=>errors.push(error.message));
+ const other='Protracker/Unknown/other.mod',future='Protracker/Unknown/future.mod',known='Protracker/Unknown/known.mod';
+ const record=(id,genre)=>({id,size:2108,title:'',genre,md5:'a'.repeat(32)});
+ const index={tracks:[[other,2108],[future,2108],[known,2108]],modarchive:{version:2,records:{[other]:record(1,'Other'),[future]:record(2,'Future Style'),[known]:record(3,'Chiptune')}}};
+ try{
+  await page.route('**/data/index.json',route=>route.fulfill({json:index}));
+  await page.route('**/data/tags-index.json',route=>route.fulfill({json:{v:1,tunes:{[future]:{'0':['dark']}},removed:{[future]:{'0':[]}}}}));
+  await page.route('**/data/composers.json',route=>route.fulfill({status:404,body:''}));
+  await page.goto(url);await page.locator('.home').waitFor();await page.locator('[data-all-tags]').click();
+  const headings=await page.locator('#view h2.sound-section').allTextContents();
+  assert.deepEqual(headings,['Style','Mood','Use','Sound']);
+  assert.doesNotMatch(await page.locator('#view').innerText(),/Mod Archive genres/);
+  const style=page.locator('#view h2.sound-section').filter({hasText:'Style'}).locator('xpath=following-sibling::*[1]');
+  assert.equal(await style.locator('[data-open-tag="genre:Other"]').count(),1);
+  assert.equal(await style.locator('[data-open-tag="genre:Future Style"]').count(),1);
+  assert.equal(await style.locator('[data-open-tag="tag:chiptune"]').count(),1);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  for(const [id,label] of [['genre:Other','Other'],['genre:Future Style','Future Style']]){
+   const chip=page.locator('#view [data-open-tag]').filter({hasText:label}).filter({has:page.locator('span.tag-count')});
+   assert.equal(await chip.getAttribute('data-open-tag'),id);assert.equal(await chip.getAttribute('role'),'button');
+   if(phone)await chip.tap();else{await chip.focus();await page.keyboard.press('Enter');}
+   assert.equal(await page.locator('.composer-name').innerText(),label);
+   assert.match(await page.locator('.composer-meta').innerText(),/Style · 1 module/);
+   assert.equal(await page.locator('#view [data-track]').count(),1);await page.click('#back');
+  }
+  await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#Future Style');
+  await page.locator('#view [data-open-tag="genre:Future Style"]').waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===1);
  }finally{await page.close();}
 }
 async function sizeTagChecks(browser,url,errors,phone){
@@ -97,7 +165,7 @@ async function sizeTagChecks(browser,url,errors,phone){
   await page.route('https://modland.com/pub/modules/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*'},body:mod}));
   await page.goto(url+'#/track/'+both.split('/').map(encodeURIComponent).join('/'));
   await page.locator('[data-track-play]').waitFor();
-  assert(await page.locator('.composer-head [data-open-tag="genre:Chiptune"]').isVisible());
+  assert(await page.locator('.composer-head [data-open-tag="tag:chiptune"]').isVisible());
   assert(await page.locator('.composer-head [data-open-tag="size:over-350kb"]').isVisible());
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#>350kB');
@@ -110,7 +178,7 @@ async function sizeTagChecks(browser,url,errors,phone){
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.locator('[data-play-all]').click();await page.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000});
   if(phone)await page.click('#mini');
-  assert(await page.locator('#np-tags [data-open-tag="genre:Chiptune"]').isVisible());
+  assert(await page.locator('#np-tags [data-open-tag="tag:chiptune"]').isVisible());
   assert(await page.locator('#np-tags [data-open-tag="size:over-350kb"]').isVisible());
   for(const path of [equal,unknown,bad]){
    await page.goto(url+'#/track/'+path.split('/').map(encodeURIComponent).join('/'));
@@ -170,12 +238,12 @@ async function main(){
   await page.locator('#view [data-menu]').first().click();const sheet=page.locator('ion-action-sheet:visible').last();await sheet.waitFor();const dismissed=sheet.evaluate(el=>el.onDidDismiss());await sheet.getByText('Cancel',{exact:true}).click();await dismissed;assert.equal(await page.evaluate(()=>shallowmod.player.current),null);
   await page.locator('[data-play-all]').click();await page.waitForFunction(()=>shallowmod.player.state==='playing',{timeout:30000});assert.deepEqual(await page.evaluate(()=>shallowmod.player.queue.map(t=>t.path)),['Protracker/Virgill/that meme again.mod','Protracker/Other/second.mod','Protracker/Other/unranked.mod']);
   await page.locator('#view [data-chart-event="5429"]').click();assert.equal(await page.locator('.composer-name').innerText(),'Evoke 2026');assert.equal(await page.locator('#view [data-chart-competition]').count(),1);await page.click('#back');assert.equal(await page.locator('.composer-name').innerText(),comp.name);await page.click('#back');assert.equal(await page.locator('.composer-name').innerText(),'That Meme Again');
-  if(phone)await page.click('#mini');assert(await page.locator('#np-tags [data-open-tag="genre:Electronic - Drum & Bass"]').isVisible());assert.equal(await page.locator('#np-tags [data-open-tag^="event:"],#np-tags [data-open-tag^="competition:"],#np-tags [data-open-tag^="placing:"]').count(),0);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.locator('#np-tags [data-open-tag="genre:Electronic - Drum & Bass"]').click();await page.waitForFunction(()=>document.querySelector('.composer-name')?.textContent==='Electronic - Drum & Bass');assert.equal(await page.locator('#view [data-track]').count(),2);assert.equal(await page.evaluate(()=>shallowmod.player.state),'playing');await page.click('#back');
-  await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#Electronic - Drum & Bass');await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);assert.equal(await page.locator('#view [data-open-tag^="competition:"]').count(),0);await page.locator('#view [data-open-tag="genre:Electronic - Drum & Bass"]').click();assert.equal(await page.locator('.composer-name').innerText(),'Electronic - Drum & Bass');await page.click('#back');assert.equal(await page.locator('ion-searchbar input').inputValue(),'#Electronic - Drum & Bass');
+  if(phone)await page.click('#mini');assert(await page.locator('#np-tags [data-open-tag="tag:drum-and-bass"]').isVisible());assert.equal(await page.locator('#np-tags [data-open-tag^="event:"],#np-tags [data-open-tag^="competition:"],#np-tags [data-open-tag^="placing:"]').count(),0);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#np-tags [data-open-tag="tag:drum-and-bass"]').click();await page.waitForFunction(()=>document.querySelector('.composer-name')?.textContent==='Drum & Bass');assert.equal(await page.locator('#view [data-track]').count(),2);assert.equal(await page.evaluate(()=>shallowmod.player.state),'playing');await page.click('#back');
+  await page.click('ion-tab-button[tab="home"]');await page.locator('ion-searchbar input').fill('#Drum & Bass');await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===2);assert.equal(await page.locator('#view [data-open-tag^="competition:"]').count(),0);await page.locator('#view [data-open-tag="tag:drum-and-bass"]').click();assert.equal(await page.locator('.composer-name').innerText(),'Drum & Bass');await page.click('#back');assert.equal(await page.locator('ion-searchbar input').inputValue(),'#Drum & Bass');
   await page.click('ion-tab-button[tab="home"]');await page.locator('[data-all-tags]').click();assert.equal(await page.locator('#title').innerText(),'Tags');assert.equal(await page.locator('#view [data-open-tag^="event:"],#view [data-open-tag^="competition:"],#view [data-open-tag^="placing:"]').count(),0);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.click('#back');
   await page.locator('ion-searchbar input').fill('Evoke 2026');await page.waitForFunction(()=>document.querySelectorAll('#view [data-track]').length===3);assert.equal(await page.locator('#view [data-open-tag^="event:"]').count(),0);await page.click('ion-tab-button[tab="home"]');
-  await page.locator('ion-searchbar input').fill('#uk-garage');await page.getByText(/No tag matches/).waitFor();assert.equal(await page.locator('[data-open-tag^="tag:"]').count(),0);await page.click('ion-tab-button[tab="home"]');
+  await page.locator('ion-searchbar input').fill('#uk-garage');await page.getByText(/No tag matches/).waitFor();assert.equal(await page.locator('#view [data-open-tag^="tag:"]').count(),0);await page.click('ion-tab-button[tab="home"]');
   await page.locator('ion-searchbar input').fill('#Evoke');await page.getByText(/No tag matches/).waitFor();await page.click('ion-tab-button[tab="home"]');
   if(phone)await page.locator('[data-all-events]').tap();else{const action=page.locator('[data-all-events] button');await action.focus();assert(await action.evaluate(el=>el.getRootNode().activeElement===el));await page.keyboard.press('Enter');}assert.equal(await page.locator('#title').innerText(),'Competitions');
   const decade=()=>page.locator('[data-event-decade="2020"]'),year=()=>page.locator('[data-event-year="2026"]');
@@ -205,6 +273,8 @@ async function main(){
   await small.locator('[data-all-events]').click();await small.locator('[data-event-decade="1980"]').click();await small.locator('[data-event-year="1981"]').click();assert(await small.locator('#event-results [data-chart-event="20000"]').isVisible());await small.close();
  }
  await modArchiveChecks(browser,url,errors,true);await modArchiveChecks(browser,url,errors,false);
+ await mergedTagChecks(browser,url,errors,true);await mergedTagChecks(browser,url,errors,false);
+ await unknownStyleChecks(browser,url,errors,true);await unknownStyleChecks(browser,url,errors,false);
  await sizeTagChecks(browser,url,errors,true);await sizeTagChecks(browser,url,errors,false);
  await sceneOrgChecks(browser,url,errors,true);await sceneOrgChecks(browser,url,errors,false);
  await rotationChecks(browser,url,errors,true);await rotationChecks(browser,url,errors,false);

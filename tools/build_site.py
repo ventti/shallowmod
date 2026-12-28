@@ -15,7 +15,7 @@ from archive_checksums import archive_checksums_from_manifest
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ('index.html', 'privacy.html', 'service-worker.js', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
          'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
-         'icons/apple-touch-icon.png', 'assets/ptplay', 'assets/ust.wasm')
+         'icons/apple-touch-icon.png', 'assets/ptplay', 'assets/ust.wasm', 'js/tags-vocab.json', 'data/tags-index.json')
 DIRECTORIES = {'css': '.css', 'js': '.js', 'icons': '.svg'}
 SOURCE = 'https://modland.com/allmods.zip'
 
@@ -107,7 +107,7 @@ def build_site(root, output, index, min_tracks=1, composer_names=None, version=N
         shutil.copyfile(source, target)
     if help_text is not None:
         (output / 'js/help.js').write_text(help_text, encoding='utf-8')
-    (output / 'data').mkdir()
+    (output / 'data').mkdir(exist_ok=True)
     if samples is None:
         # Drop obsolete derived tags from older catalogues.
         if 'technical_tags' in data:

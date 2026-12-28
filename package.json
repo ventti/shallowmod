@@ -16,7 +16,7 @@
     "test:pwa-browser": "node tests/pwa-browser.cjs",
     "test:composer-browser": "node tests/composer-browser.cjs",
     "test:artwork-browser": "node tests/artwork-browser.cjs",
-    "test:tags-browser": "node tests/tags-browser.cjs",
+    "test:tags-browser": "node tests/tags-browser.cjs && node tests/curation-browser.cjs",
     "test:waveform-browser": "node tests/waveform-browser.cjs && node tests/overview-browser.cjs",
     "test:archive-browser": "node tests/archive-browser.cjs"
   },

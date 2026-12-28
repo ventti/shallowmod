@@ -13,6 +13,14 @@ class RulesDeployTest(unittest.TestCase):
             self.assertFalse(rules.deploy('p', 'token', 'same'))
             self.assertEqual(call.call_count, 2)
 
+    def test_accepted_tag_ids_cannot_be_removed(self):
+        live = "function tagIds() { return ['dark', 'funk']; }"
+        new = "function tagIds() { return ['dark']; }"
+        with patch.object(rules, 'request', side_effect=[{'rulesetName': 'projects/p/rulesets/old'}, {'source': {'files': [{'content': live}]}}]) as call:
+            with self.assertRaisesRegex(SystemExit, 'remove tag IDs'):
+                rules.deploy('p', 'token', new)
+            self.assertEqual(call.call_count, 2)
+
     def test_compile_failure_never_changes_release(self):
         with patch.object(rules, 'request', side_effect=[None, {'issues': [{'severity': 'ERROR', 'description': 'bad rules'}]}]) as call:
             with self.assertRaisesRegex(SystemExit, 'bad rules'):

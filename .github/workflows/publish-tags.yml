@@ -1,0 +1,46 @@
+name: Publish tag definitions
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 1 * * *'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: publish-tag-definitions
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: vars.SHALLOWMOD_TAG_EXPORT == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT_PR_READWRITE }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - uses: google-github-actions/auth@v3
+        id: reader
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_CURATION_SERVICE_ACCOUNT }}
+          token_format: access_token
+      - name: Publish pending definitions
+        env:
+          GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.reader.outputs.access_token }}
+        run: |
+          python3 tools/sync_tag_vocab.py
+          python3 tools/build_rules.py
+      - name: Create a review pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GH_PAT_PR_READWRITE }}
+          branch: automation/tag-definitions
+          add-paths: |
+            js/tags-vocab.json
+            firestore.rules
+          commit-message: 'chore: publish tag definitions'
+          title: 'chore: publish tag definitions'
+          body: 'Publish pending ShallowMOD tag definitions and the matching Firestore rules.'
+          delete-branch: true

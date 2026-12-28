@@ -26,7 +26,7 @@ class SampleSiteBuildTest(unittest.TestCase):
                 path=root/folder;path.mkdir(exist_ok=True);(path/('asset'+ext)).write_text('asset')
             paths=['Protracker/A/large.mod','Protracker/A/small.mod','Protracker/A/legacy.mod']
             sizes=[600000,600000,600000];hashes=['a'*32,'b'*32,'c'*32]
-            index=root/'data/index.json';index.parent.mkdir()
+            index=root/'data/index.json';index.parent.mkdir(exist_ok=True)
             index.write_text(json.dumps({'source':build_site.SOURCE,'tracks':[[p,s] for p,s in zip(paths,sizes)]}))
             sums=Path(temp)/'sums.zip'
             with zipfile.ZipFile(sums,'w') as z:z.writestr('allmods_md5.txt',''.join(f'{h} {p}\n' for h,p in zip(hashes,paths)))
@@ -63,7 +63,7 @@ class SampleSiteBuildTest(unittest.TestCase):
                 path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'asset')
             for folder,ext in build_site.DIRECTORIES.items():
                 path=root/folder;path.mkdir(exist_ok=True);(path/('asset'+ext)).write_text('asset')
-            index=root/'data/index.json';index.parent.mkdir()
+            index=root/'data/index.json';index.parent.mkdir(exist_ok=True)
             index.write_text(json.dumps({'source':build_site.SOURCE,'tracks':[['Protracker/A/x.mod',600000]],
                 'technical_tags':{'version':1,'a500_oversized':{'Protracker/A/x.mod':550000}},
                 'archive_checksums':{'version':1,'records':{'Protracker/A/x.mod':'a'*32}}}))
