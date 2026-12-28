@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-28
+
+### feat
+
+- **samples:** add incremental sample index updates ([`0992f30`](../../commit/0992f3030f78c1b55094fcabd081572828938c25))
+- **tags:** add curation and merge archive genres ([`853912e`](../../commit/853912e2c35c2c31a6ea5decce74a3d5aeca28eb))
+- tag modules over 350kB ([`578cd02`](../../commit/578cd02cdad3a60576d094e5bd72bb6b91b1cf8c))
+- add sample indexing and discovery ([`f5d3efa`](../../commit/f5d3efad71732ecd7a653ceeb9ce401158f7d3e4))
+- add resilient module download fallback ([`4feb279`](../../commit/4feb279446311e190aaad07ba0ebf7422647a9f0))
+
 ## 0.2.0 - 2026-12-21
 
 ### feat
